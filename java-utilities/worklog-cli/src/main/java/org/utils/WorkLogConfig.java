@@ -1,13 +1,12 @@
 package org.utils;
 
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -15,49 +14,85 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
-// The @CommandLineSchema annotation tells the JVM how to map args to this record
-@Command(name = "worklog", description = "%nWork log markdown file creator%n", footer = {
-        "%nExamples:",
-        "  Create logs for March 2026:",
-        "    worklog --start 2026-03-01 --end 2026-03-31",
-        "    worklog -s 2026-03-01 -e 2026-03-31",
-        "  Create logs for the current work week:",
-        "    worklog --this-week",
-        "    worklog -t",
-        "  Append content to a markdown file:",
-        "    worklog --append /path/to/file.md --content \"Completed ticket PROJ-123\"",
-        "    worklog -a /path/to/file.md -c \"Daily notes\""
-}, sortOptions = false, requiredOptionMarker = '*', showDefaultValues = true)
+@Command(
+        name = "worklog-cli",
+        versionProvider = WorkLogConfig.ManifestVersionProvider.class,
+        description = "%nGenerate daily markdown worklogs (skipping weekends and NZ public holidays) or append timestamped notes.%n",
+        footer = {
+                "%nExamples:",
+                "  Generate today's worklog:",
+                "    worklog-cli --today",
+                "  Generate worklogs for the current work week (Mon-Fri):",
+                "    worklog-cli --this-week",
+                "  Generate a single specific day:",
+                "    worklog-cli --start 2026-03-10",
+                "  Generate a custom date range (max 30 days):",
+                "    worklog-cli --start 2026-03-01 --end 2026-03-31",
+                "  Preview without writing files:",
+                "    worklog-cli --today --dry-run",
+                "  Append a note to an existing markdown file:",
+                "    worklog-cli --append /path/to/file.md --content \"Completed ticket PROJ-123\""
+        },
+        sortOptions = false)
+public class WorkLogConfig implements Callable<Integer> {
+    @Option(names = { "--today" }, description = "Generate a worklog for today")
+    boolean today;
 
-public class WorkLogConfig implements Runnable {
-    @Option(names = { "-s", "--start" }, description = "Start date YYYY-MM-DD")
-    Optional<LocalDate> startDate = Optional.empty();
-
-    @Option(names = { "-e", "--end" }, description = "End date")
-    Optional<LocalDate> endDate = Optional.empty();
-
-    @Option(names = { "-t", "--this-week" }, description = "creates WorkLogs for this work week")
+    @Option(names = { "-t", "--this-week" }, description = "Generate worklogs for the current work week (Mon-Fri)")
     boolean thisWeek;
 
-    @Option(names = { "-d", "--dryrun" }, description = "safely execute and mock the execution")
-    boolean dryrun;
+    @Option(names = { "-s", "--start" }, paramLabel = "YYYY-MM-DD",
+            description = "Start date (inclusive); generates a single day when --end is omitted")
+    Optional<LocalDate> startDate = Optional.empty();
 
-    @Option(names = { "-a", "--append" }, description = "Target markdown file path to append content to")
+    @Option(names = { "-e", "--end" }, paramLabel = "YYYY-MM-DD",
+            description = "End date (inclusive; requires --start)")
+    Optional<LocalDate> endDate = Optional.empty();
+
+    @Option(names = { "-a", "--append" }, paramLabel = "FILE",
+            description = "Target markdown file path to append content to")
     Optional<String> appendFile = Optional.empty();
 
-    @Option(names = { "-c", "--content" }, description = "Markdown content to append")
+    @Option(names = { "-c", "--content" }, paramLabel = "TEXT",
+            description = "Markdown content to append (requires --append)")
     Optional<String> appendContent = Optional.empty();
 
-    @Option(names = { "-h", "--help" }, usageHelp = true, description = "worklog Show this help message and exit")
+    @Option(names = { "-o", "--out" }, paramLabel = "DIR", defaultValue = "/mnt/c/workspace/TESTS",
+            description = "Base output directory (default: ${DEFAULT-VALUE})")
+    String baseOutputDir = "/mnt/c/workspace/TESTS";
+
+    @Option(names = { "-d", "--dry-run", "--dryrun" },
+            description = "Preview actions without creating or modifying files")
+    boolean dryrun;
+
+    @Option(names = { "-h", "--help" }, usageHelp = true, description = "Show this help message and exit")
     boolean help;
 
-    @Option(names = { "-o", "--out" }, description = "Base output directory", defaultValue = "/mnt/c/workspace/TESTS")
-    String baseOutputDir;
+    @Option(names = { "-V", "--version" }, versionHelp = true, description = "Show version information and exit")
+    boolean versionRequested;
+
+    Clock clock = Clock.systemDefaultZone();
+
+    LocalDate today() {
+        return LocalDate.now(clock);
+    }
+
+    static class ManifestVersionProvider implements CommandLine.IVersionProvider {
+        @Override
+        public String[] getVersion() {
+            Package pkg = WorkLogConfig.class.getPackage();
+            String ver = (pkg != null && pkg.getImplementationVersion() != null)
+                    ? pkg.getImplementationVersion()
+                    : "dev";
+            return new String[] { "worklog-cli " + ver };
+        }
+    }
 
     static String textFridayTemplate = """
 
@@ -93,6 +128,10 @@ public class WorkLogConfig implements Runnable {
     }
 
     public void createMarkdownFiles(LocalDate startDate) {
+        if (startDate == null || endDate.isEmpty()) {
+            System.out.println("======= Start and end dates are required");
+            return;
+        }
         if (!isValidDateRange(startDate, endDate.get())) {
             System.out.println("======= Invalid date range");
             return;
@@ -106,6 +145,7 @@ public class WorkLogConfig implements Runnable {
             Path outputDir = resolveOutputDirectory();
             System.out.println("======= 📂 Target output directory: " + outputDir);
 
+            String template = dryrun ? null : loadResource("templates/worklog-day.md");
             List<Path> createdFiles = new ArrayList<>();
 
             for (LocalDate date = startDate; !date.isAfter(endDate.get()); date = date.plusDays(1)) {
@@ -123,11 +163,12 @@ public class WorkLogConfig implements Runnable {
                 var standardizedDateName = formatDateForFileName(date);
                 String fileName = standardizedDateName + ".md";
                 Path filePath = outputDir.resolve(fileName);
+                boolean isFriday = date.getDayOfWeek() == DayOfWeek.FRIDAY;
 
                 if (dryrun) {
                     System.out.printf("======= 📝 [DRY RUN] Would create file %s at path %s %n", fileName,
                             filePath);
-                    if (date.getDayOfWeek() == DayOfWeek.FRIDAY) {
+                    if (isFriday) {
                         System.out.printf("======= 🛠️ [DRY RUN] Would add Friday Reflection block to file %s %n",
                                 fileName);
                     }
@@ -135,18 +176,16 @@ public class WorkLogConfig implements Runnable {
                     continue;
                 } // end of dryrun check
 
-                var template = loadResource("templates/worklog-day.md");
-                var fullMarkdownContent = template.replace("{{title_date}}", standardizedDateName);
+                String fullMarkdownContent = template.replace("{{title_date}}", standardizedDateName);
+                if (isFriday) {
+                    fullMarkdownContent += textFridayTemplate;
+                }
 
-                Files.writeString(filePath, fullMarkdownContent);
+                Files.writeString(filePath, fullMarkdownContent, StandardCharsets.UTF_8);
 
-                if (date.getDayOfWeek() == DayOfWeek.FRIDAY) {
-                    try (BufferedWriter writer = Files.newBufferedWriter(filePath,
-                            java.nio.file.StandardOpenOption.APPEND)) {
-                        writer.write(textFridayTemplate);
-                        System.out.printf("======= 🔀 Friday Reflection block added to file %s %n", fileName);
-                    }
-                } // end of if block checking for Friday to add reflection template
+                if (isFriday) {
+                    System.out.printf("======= 🔀 Friday Reflection block added to file %s %n", fileName);
+                }
 
                 System.out.printf("======= ✅ Created file %s at path %s %n", fileName, filePath);
                 createdFiles.add(filePath);
@@ -183,8 +222,9 @@ public class WorkLogConfig implements Runnable {
         }
         try {
             var headerWorkLogDayFormatted = String.format("## %s appending %n", formatDateForFileName(LocalDate.now()));
-            String contentToAppend = headerWorkLogDayFormatted + (xtraMarkdownContent != null ? xtraMarkdownContent : "") + System.lineSeparator();
-            System.out.println("======= ⏭️ markdown content to add: " + headerWorkLogDayFormatted + (xtraMarkdownContent != null ? xtraMarkdownContent : ""));
+            String body = xtraMarkdownContent != null ? xtraMarkdownContent : "";
+            String contentToAppend = headerWorkLogDayFormatted + body + System.lineSeparator();
+            System.out.println("======= ⏭️ markdown content to add: " + headerWorkLogDayFormatted + body);
 
             if (filePath.getParent() != null) {
                 Files.createDirectories(filePath.getParent());
@@ -197,20 +237,6 @@ public class WorkLogConfig implements Runnable {
             e.printStackTrace();
         }
     }
-
-    static boolean validateDateRange(LocalDate start, LocalDate end) {
-        if (end.isBefore(start)) {
-            System.out.println("======= Date Error Validation: endDate cannot be before startDate");
-            return false;
-        }
-
-        long daysBetween = ChronoUnit.DAYS.between(start, end);
-        if (daysBetween > 30) {
-            System.out.println("======= Error: Date range cannot span more than a Month");
-            return false;
-        }
-        return true;
-    } // end of validateDateRange()
 
     public static boolean isValidDateRange(LocalDate start, LocalDate end) {
         var result = performDateValidation(start, end);
@@ -255,36 +281,69 @@ public class WorkLogConfig implements Runnable {
     }
 
     @Override
-    public void run() {
-        if (appendFile.isPresent() && appendContent.isPresent()) {
+    public Integer call() {
+        boolean hasAppendArgs = appendFile.isPresent() || appendContent.isPresent();
+        boolean hasDateArgs = today || thisWeek || startDate.isPresent() || endDate.isPresent();
+
+        if (hasAppendArgs && hasDateArgs) {
+            return usageError("Cannot combine --append/--content with date generation options.");
+        }
+
+        if (hasAppendArgs) {
+            if (appendFile.isEmpty() || appendContent.isEmpty()) {
+                return usageError("Both --append (-a) and --content (-c) are required to append content.");
+            }
             if (dryrun) {
                 System.out.println("🧪 ======= DRY RUN MODE ENABLED =======");
                 System.out.printf("======= 📝 [DRY RUN] Would append content to %s%n", appendFile.get());
                 System.out.printf("======= ⏭️ [DRY RUN] Content: %s%n", appendContent.get());
-                return;
+                return CommandLine.ExitCode.OK;
             }
             addContentToMarkdownFile(appendFile.get(), appendContent.get());
-            return;
+            return CommandLine.ExitCode.OK;
         }
 
-        if (appendFile.isPresent() || appendContent.isPresent()) {
-            System.out.println("======= Error: Both --append (-a) and --content (-c) are required to append content.");
-            new CommandLine(this).usage(System.out);
-            return;
+        int selectedModes = (today ? 1 : 0)
+                + (thisWeek ? 1 : 0)
+                + ((startDate.isPresent() || endDate.isPresent()) ? 1 : 0);
+        if (selectedModes > 1) {
+            return usageError("Cannot combine --today, --this-week, and --start/--end.");
         }
 
-        if (thisWeek) {
-            LocalDate now = LocalDate.now();
+        if (today) {
+            LocalDate currentDate = today();
+            startDate = Optional.of(currentDate);
+            endDate = Optional.of(currentDate);
+        } else if (thisWeek) {
+            LocalDate now = today();
             startDate = Optional.of(now.with(DayOfWeek.MONDAY));
             endDate = Optional.of(now.with(DayOfWeek.FRIDAY));
+        } else if (startDate.isPresent() && endDate.isEmpty()) {
+            endDate = startDate;
+        } else if (startDate.isEmpty() && endDate.isPresent()) {
+            return usageError("--end requires --start.");
         }
 
-        if (startDate.isPresent() && endDate.isPresent()) {
-            createMarkdownFiles(startDate.get());
-        } else {
-            System.out.println("======= Start - end dates are require. Use --this-week");
-            new CommandLine(this).usage(System.out);
+        if (startDate.isEmpty() || endDate.isEmpty()) {
+            return usageError("Specify --today, --this-week, --start [--end], or --append/--content.");
         }
+
+        if (!isValidDateRange(startDate.get(), endDate.get())) {
+            return CommandLine.ExitCode.USAGE;
+        }
+
+        createMarkdownFiles(startDate.get());
+        return CommandLine.ExitCode.OK;
+    }
+
+    public void run() {
+        call();
+    }
+
+    private int usageError(String message) {
+        System.out.println("======= Error: " + message);
+        new CommandLine(this).usage(System.out);
+        return CommandLine.ExitCode.USAGE;
     }
 
     public static void main(String[] args) {
@@ -293,11 +352,10 @@ public class WorkLogConfig implements Runnable {
     }
 
     private Path resolveOutputDirectory() {
-        String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
-        Path dir = Path.of(baseOutputDir, today);
+        String currentDate = today().format(DateTimeFormatter.ISO_DATE);
+        Path dir = Path.of(baseOutputDir, currentDate);
 
         if (dryrun) {
-            System.out.println("======= 🛠️ [DRY RUN] for better visibility and debugging OutputDirectory");
             System.out.println("======= 🛠️ [DRY RUN] Would ensure output directory exists: " + dir);
             return dir;
         }

@@ -8,14 +8,16 @@ monitor and debug these workflows, see the [workflows guide](workflows/readme.md
 
 ## Workflows
 
-| Workflow | What it does |
-| --- | --- |
-| [Github Repos Reporter](workflows/orchestrator-reporter.yml) | Builds a step summary of improvement branches across the org's repos |
-| [Create Monthly Improvement Branches](workflows/orchestrator-prep-monthly-cycle.yml) | Cuts the current month's `yyyy-mm-month-improvements` branch from `main` in recently active repos, then runs the reporter |
-| [Monthly Branch Improvement Sync](workflows/orchestrator-monthly-pr-sync.yml) | Runs on the 1st of each month and opens PRs for the previous month's improvement branches |
-| [Add Collaborators to Repositories](workflows/add-collaborators.yml) | Grants a user or team access to one or all repos |
-| [Java Utilities CI/CD](workflows/ci-cd-java-utilities.yml) | Builds and tests `java-utilities`, and releases on `v*.*.*` tags |
-| [Smoke Test](workflows/manual-smoke-test.yml) | Manual check that GitHub Actions runs on `main` |
+Workflows are prefixed (`ci-cd`, `github-admin`, `github-orchestrate`) so the GitHub Actions UI groups them A–Z automatically.
+
+| Workflow | File | What it does |
+| --- | --- | --- |
+| `ci-cd worklog-cli` | [ci-cd-worklog-cli.yml](workflows/ci-cd-worklog-cli.yml) | Lints, tests (JaCoCo ≥ 80%), packages, and smoke-tests `java-utilities/worklog-cli`, and releases `worklog-cli-<version>-all.jar` on `v*.*.*` tags |
+| `github-admin Add Collaborators to Repositories` | [add-collaborators.yml](workflows/add-collaborators.yml) | Grants a user or team access to one or all repos |
+| `github-orchestrate Create Monthly Improvement Branches` | [orchestrator-prep-monthly-cycle.yml](workflows/orchestrator-prep-monthly-cycle.yml) | Cuts the current month's `yyyy-mm-month-improvements` branch from `main` in recently active repos, then runs the reporter |
+| `github-orchestrate Monthly Branch Sync` | [orchestrator-monthly-pr-sync.yml](workflows/orchestrator-monthly-pr-sync.yml) | Runs on the 1st of each month and opens PRs for the previous month's improvement branches |
+| `github-orchestrate Repos Reporter` | [orchestrator-reporter.yml](workflows/orchestrator-reporter.yml) | Builds a step summary and JSON/CSV artifact of improvement branches and commit trends across one or more owners |
+| `github-orchestrate Smoke Test actions workflow` | [manual-smoke-test.yml](workflows/manual-smoke-test.yml) | Manual check that GitHub Actions runs on `main` |
 
 ## Composite actions
 
@@ -23,45 +25,59 @@ monitor and debug these workflows, see the [workflows guide](workflows/readme.md
 | --- | --- |
 | [report-repos](actions/report-repos/action.yml) | Collects branch, PR and comparison data and writes the reporter summary |
 | [validate-gh-token](actions/validate-gh-token/action.yml) | Validates GitHub CLI authentication and token permissions |
-| [java-build-test](actions/java-build-test/action.yml) | Sets up Java and Gradle, builds the project and creates the fat JAR |
+| [worklog-cli-build-test](actions/worklog-cli-build-test/action.yml) | Sets up Java 25 and Gradle, verifies formatting and tests, packages `worklog-cli-<version>-all.jar`, and runs CLI smoke tests |
 
 Shared helpers live in [scripts/](scripts/). [logging.sh](scripts/logging.sh) provides the
 `log` function used by the composite action steps.
 
 ## Repos Reporter
 
-Every run covers all non-archived repos of one user or org and always includes:
+Every run covers all non-archived repos of one or more users/orgs (including `all` to report across `aleon1220`, `LearningSandboxNZ`, `secore-ai` and `spinnaker-hackathon` in a single run) and includes:
 
+- **Multi-Owner Overview** (when reporting on multiple owners): a consolidated table and Mermaid chart breaking down repos, ✨ Active / 🌙 Quiet / 💤 Dormant counts, 6-month trend sparklines, 6-month and 6-week default-branch commits, open PRs and improvement branches per personal account or org, while unified tables and exports qualify repositories as `owner/repo`.
 - **Main branches across all repos**: how many repos are ✨ Active (commit on the default
   branch in the last 30 days), 🌙 Quiet (31–90 days) or 💤 Dormant (over 90 days), plus
-  Mermaid charts of commits to default branches per month (last 6 months) and each repo's
-  share. A table per repo shows a monthly trend sparkline, commit count, open PRs and the
-  last merged PR. Dormant repos are folded away.
-- **Report data artifact** (`repos-report-<owner>`, kept 90 days), linked at the bottom of the
+  Mermaid charts of commits to default branches per month (last 6 months), per week
+  (last 6 ISO weeks, Monday–Sunday UTC) and each repo's share. A table per repo shows a
+  monthly trend sparkline, commit count, open PRs and the last merged PR. Dormant repos are
+  folded away.
+- **Report data artifact** (`repos-report-<owner>` or `repos-report-all`, kept 90 days), linked at the bottom of the
   summary:
 
   | File | Contents |
   | --- | --- |
-  | `summary.json` | Run metadata, options and aggregated totals (activity counts, commits per month, open PRs, branches at conflict risk) |
-  | `main_branches.json` / `.csv` | One row per repo: default branch, last commit, activity, open PRs, last merged PR, commits per month |
+  | `summary.json` | Run metadata, `owners` list, options, aggregated `totals` and per-owner `by_owner` breakdown (activity counts, commits per month and week, open PRs, branches at conflict risk) |
+  | `main_branches.json` / `.csv` | One row per repo (`owner`, `repo`, default branch, last commit, activity, open PRs, last merged PR, commits per month; `commits_by_week` also in JSON) |
   | `main_commits_monthly.csv` | One row per repo per month, stamped with the report date, ready for spreadsheets or BI trend charts |
-  | `improvement_branches.json` / `.csv` | One row per improvement branch: ahead/behind, last commit, PR number and state, conflict risk |
+  | `main_commits_weekly.csv` | One row per repo per ISO week (Monday UTC start), stamped with the report date, for short-term velocity trends |
+  | `improvement_branches.json` / `.csv` | One row per improvement branch (`owner`, `repo`, ahead/behind, last commit, PR number and state, conflict risk) |
   | `report.md` | A copy of the job summary |
 
 ### Options
 
-Most options are boolean inputs on the reporter workflow. `full_report` (on by default)
-turns on every boolean option except `report_only_open_prs`.
+The manual workflow uses `report_action` to run one operation at a time. It defaults to
+`full_report`; the legacy boolean inputs remain available to reusable workflows for
+backward compatibility.
 
-| Input | Adds to the report |
+| Action | Report operation |
 | --- | --- |
-| `org_name` | User or org to report on. Blank means this repo's owner (`aleon1220`). See [Token and access](#token-and-access) |
+| `full_report` | Runs the complete report (the default) |
+| `report_only_open_prs` | Limits the report to branches with an open PR |
+| `stale_branch_age` | Adds time since the last commit and stale/abandoned status |
+| `pr_status` | Adds the branch's PR status and direct link |
+| `diff_links` | Adds direct `main...branch` comparison links |
+| `behind_main` | Adds behind-main counts and conflict-risk indicators |
+| `cleanup_dispatch` | Adds automated cleanup commands for eligible previous-month branches |
+
+| Legacy reusable-workflow input | Adds to the report |
+| --- | --- |
+| `org_name` | User(s) or org(s) to report on (`aleon1220`, `LearningSandboxNZ`, `secore-ai`, `spinnaker-hackathon`, `all`, or a comma-separated list in reusable runs; defaults to `aleon1220` in manual runs, or blank for this repo's owner in reusable runs). See [Token and access](#token-and-access) |
 | `report_only_open_prs` | Limits the report to branches with an open PR |
 | `stale_branch_age` | Time since the last commit with a status: 🟢 Active (under 14 days), 🟡 Stale (14–30 days), 🔴 Abandoned (over 30 days) |
 | `pr_status` | The branch's PR with a direct link and status: 🔀 Open (✅ approved, ❌ changes requested or 👀 awaiting review), 📝 Draft, 🟣 Merged, 🚫 Closed. An open PR takes priority over older PRs. Branches without a PR show ➕ with a link to create one |
 | `diff_links` | A one-click `main...branch` compare link |
 | `behind_main` | How far each branch is behind its default branch, rated Low, ⚠️ High (over the threshold) or 🚨 Very high (over 5× the threshold). Branches with no new commits have no conflict risk. Flagged branches get a ready-to-run sync command under Recommended Next Steps |
-| `behind_threshold` | Commits behind the default branch before a branch counts as high risk (default `10`) |
+| `behind_threshold` | Commits behind the default branch before a branch counts as high risk (`5`, `10`, `20`, `50` in manual runs; default `10`) |
 | `cleanup_dispatch` | Ready-to-run `gh api` delete commands for merged or empty branches from previous months |
 
 The cleanup and sync commands are only printed, not run. Run them as an account with
@@ -92,19 +108,18 @@ and how many public and private repos it can see in the target, and warns about 
 Roadmap for the Repos Reporter. ✅ items are done and can be turned on with the input
 shown. ⬜ items are planned.
 
-### Done
-
 - ✅ **Stale Branch Age Tracking** (`stale_branch_age`): Show time since the last commit on each improvement branch to highlight abandoned branches.
 - ✅ **Automated PR Status & Direct Links** (`pr_status`): Check if an open PR exists for each improvement branch, with direct links and status indicators.
 - ✅ **Direct Diff & Comparison Deep-Links** (`diff_links`): Include one-click GitHub comparison links (`main...branch`) for quick diff inspection.
 - ✅ **Behind-Main & Conflict Risk Indicators** (`behind_main`, `behind_threshold`): Flag branches that are significantly behind the default branch (`behind_by > 10` by default) to preempt merge conflicts.
 - ✅ **Interactive Automated Cleanup Dispatch** (`cleanup_dispatch`): List merged or obsolete improvement branches from previous months with delete commands.
-- ✅ **Report Artifact Export (JSON/CSV)** (always on): Export raw and aggregated metrics as downloadable workflow artifacts for historical tracking and trend analysis.
-- ✅ **Main Branch Trend Across Repos** (always on): Chart monthly commits to every repo's default branch, with per-repo activity and trend.
+- ✅ **Report Artifact Export (JSON/CSV)** (always on): Export raw and aggregated metrics (including monthly and weekly commit series) as downloadable workflow artifacts for historical tracking and trend analysis.
+- ✅ **Main Branch Trend Across Repos** (always on): Chart monthly (last 6 months) and weekly (last 6 ISO weeks) commits to every repo's default branch, with per-repo activity and trend.
+- ✅ **Dropdown Dispatch Controls** (`report_action`, `org_name`, `behind_threshold`): Select the report operation, target account or org, and conflict-risk threshold from `workflow_dispatch` dropdown menus without manual text entry.
+- ✅ **Multi-Owner Reports** (`org_name=all` or comma-separated owners): Report on a personal account and several orgs in a single run, with a consolidated **Multi-Owner Overview** section and `owner/repo` unified tables and exports.
 
 ### Planned
 
-- ⬜ **Multi-Owner Reports**: Report on a personal account and several orgs in a single run.
 - ⬜ **Cross-Run History**: Read previous runs' `summary.json` artifacts to chart improvement-branch and conflict-risk trends over time.
 - ⬜ **Faster Data Collection with Batched GraphQL**: Fetch branches, comparisons, PRs and last commits in a few batched GraphQL queries instead of several REST calls per branch (the compare endpoint is currently called twice per branch), to cut run time and API rate-limit use.
 - ⬜ **Reporter Test Suite in CI**: Run the report steps against fixture data with a stubbed `gh`, check the generated summary, CSV and JSON, and validate the Mermaid diagrams on every PR that touches `.github/`.

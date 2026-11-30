@@ -18,7 +18,7 @@ build
 build
 build/reports/
 
-# the lib creates custom structures
+# IDE / worklog-cli generated build structures
 bin/main
 bin
 

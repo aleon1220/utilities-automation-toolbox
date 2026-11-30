@@ -1,0 +1,82 @@
+name: 'WorkLog CLI Build and Test'
+description: 'Sets up Java 25, verifies formatting and tests for worklog-cli, packages the Fat JAR, and runs CLI smoke tests.'
+inputs:
+  java-version:
+    description: 'The Java JDK version to use'
+    required: false
+    default: '25'
+  working-directory:
+    description: 'The root directory of the Java project'
+    required: false
+    default: .
+outputs:
+  worklog-cli-version:
+    description: 'Version being created for worklog-cli'
+    value: ${{ steps.obtain-outputs.outputs.worklog-cli-version }}
+  worklog-cli-fat-jar:
+    description: 'Filename of the generated worklog-cli Fat JAR artifact'
+    value: ${{ steps.obtain-outputs.outputs.worklog-cli-fat-jar }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Java
+      uses: actions/setup-java@v5.2.0
+      # https://github.com/marketplace/actions/setup-java-jdk
+      with:
+        distribution: 'microsoft'
+        java-version: ${{ inputs.java-version }}
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+      # https://github.com/gradle/actions/blob/main/README.md
+
+    - name: Lint and Test with Gradle
+      id: test
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        chmod +x gradlew
+        echo "================= Verifying Gradle Kotlin formatting =================="
+        ./gradlew spotlessCheck
+
+        echo "================= Running clean test suite & JaCoCo coverage verification =================="
+        ./gradlew :java-utilities:worklog-cli:clean :java-utilities:worklog-cli:test
+        echo "================= Test suite & coverage verification completed =================="
+
+    - name: Package Fat JAR with Gradle
+      id: build
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        echo "================= Packaging worklog-cli Fat JAR =================="
+        ./gradlew :java-utilities:worklog-cli:shadowJar
+        echo "================= Completed Fat JAR packaging =================="
+
+    - name: Extract Version and JAR Name for Outputs
+      id: obtain-outputs
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        echo "================= Extracting outputs and version =================="
+        UTIL_APP_VERSION=$(./gradlew -q :java-utilities:worklog-cli:getVersion)
+        UTIL_JAR_NAME="worklog-cli-$UTIL_APP_VERSION-all.jar"
+
+        # append to GITHUB_OUTPUT is the recommended way to set outputs in composite actions
+        echo "worklog-cli-version=$UTIL_APP_VERSION" >> "$GITHUB_OUTPUT"
+        echo "worklog-cli-fat-jar=$UTIL_JAR_NAME" >> "$GITHUB_OUTPUT"
+        echo "================= Extracted outputs: version=$UTIL_APP_VERSION jar=$UTIL_JAR_NAME =================="
+
+    - name: Smoke Test Fat JAR
+      id: smoke-test
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        JAR_PATH="java-utilities/worklog-cli/build/libs/${{ steps.obtain-outputs.outputs.worklog-cli-fat-jar }}"
+        echo "================= Smoke testing Fat JAR: $JAR_PATH =================="
+        test -f "$JAR_PATH"
+        java -jar "$JAR_PATH" --version
+        java -jar "$JAR_PATH" --help
+        java -jar "$JAR_PATH" --today --dry-run
+        java -jar "$JAR_PATH" --this-week --dry-run
+        echo "================= Fat JAR smoke test passed =================="

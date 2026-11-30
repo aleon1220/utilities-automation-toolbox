@@ -6,8 +6,8 @@
 #   request merged into `main` within the last 30 days, this workflow creates
 #   the current month's improvement branch (e.g. 2026-09-september-improvements)
 #   off the tip of `main`. Those branches are later turned into pull requests by
-#   the "Monthly Branch Improvement Sync" workflow, and reported on by the
-#   "Github Repos Reporter" workflow (called as a second job here).
+#   the "github-orchestrate Monthly Branch Sync" workflow, and reported on by the
+#   "github-orchestrate Repos Reporter" workflow (called as a second job here).
 #
 # Guard rail & override:
 #   By default this only runs within the first 5 days of the month, so branches
@@ -20,7 +20,7 @@
 #     Step "Validate ..."  -> validation + target branch calculation only
 #     Step "Create ..."    -> repository processing / branch creation only
 #     Step "Write ..."     -> execution summary
-#   Job 2 - report-repos   -> calls the reusable "Github Repos Reporter"
+#   Job 2 - report-repos   -> calls the reusable "github-orchestrate Repos Reporter"
 #
 # Trigger: manual (workflow_dispatch). A monthly schedule is provided but
 #          disabled below.
@@ -203,7 +203,7 @@ jobs:
             echo "Creates the current month's improvement branch in every non-archived"
             echo "organization repository that has had a PR merged into \`main\` within the"
             echo "last 30 days. These branches are later converted into PRs by the"
-            echo "**Monthly Branch Improvement Sync** workflow."
+            echo "**github-orchestrate Monthly Branch Sync** workflow."
             echo ""
             echo "### Run details"
             echo ""
@@ -220,7 +220,7 @@ jobs:
             echo "| Skipped — branch already exists | ${{ steps.process.outputs.skipped_exists || '0' }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Second job: report on all repos by reusing the "Github Repos Reporter"
+  # Second job: report on all repos by reusing the "github-orchestrate Repos Reporter"
   # workflow. Runs after branches are created so the report reflects them.
   report-repos:
     name: Report repositories
@@ -228,4 +228,4 @@ jobs:
     uses: ./.github/workflows/orchestrator-reporter.yml
     secrets: inherit
     with:
-      full_report: true
+      report_action: full_report

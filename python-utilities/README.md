@@ -2,10 +2,15 @@
 
 This folder contains Python utilities and helper scripts for automation tasks.
 
-Add Python scripts or packages here. Provide usage examples per script as needed.
+## Scripts
 
-Example:
+- `ado-ticket-creator.py` — creates Azure DevOps User Story work items (linked to a Feature) for AWS ECS Fargate smoke testing using `ADO_ORG`, `ADO_PROJECT`, and `ADO_PAT_TOKEN` environment variables.
+
+## Usage
 
 ```bash
-python scripts/example.py --help
+export ADO_ORG="your-org"
+export ADO_PROJECT="your-project"
+export ADO_PAT_TOKEN="your-pat"
+python3 ado-ticket-creator.py
 ```

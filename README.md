@@ -3,7 +3,7 @@
 🚀 **Java Utilities**
 
 [![Release](https://img.shields.io/github/v/release/aleon1220/utilities-automation-toolbox?display_name=tag&sort=semver&label=📦%20Latest%20Release&color=blue)](https://github.com/aleon1220/utilities-automation-toolbox/releases/latest)
-[![CI/CD github actions Status](https://github.com/aleon1220/utilities-automation-toolbox/actions/workflows/ci-cd-java-utilities.yml/badge.svg?branch=main)](https://github.com/aleon1220/utilities-automation-toolbox/actions/workflows/ci-cd-java-utilities.yml)
+[![CI/CD github actions Status](https://github.com/aleon1220/utilities-automation-toolbox/actions/workflows/ci-cd-worklog-cli.yml/badge.svg?branch=main)](https://github.com/aleon1220/utilities-automation-toolbox/actions/workflows/ci-cd-worklog-cli.yml)
 
 A collection of Bash, Java, PowerShell, Python utilities
 
@@ -15,17 +15,17 @@ See [GitHub Automation](.github/readme.md) for the workflows, composite actions,
 
 ## Structure
 
-- [java-utilities](java-utilities)
+- [java-utilities](java-utilities/) ([worklog-cli](java-utilities/worklog-cli/))
 - [powershell-utilities](powershell-utilities/)
 - [python-utilities](python-utilities/)
 
-### java-utilities release new version
+### worklog-cli release new version
 
-1. Merge PR to main branch
-2. check tasks `./gradlew tasks --all`
-3. From a linux machine or WSL with a GPG key create the new tag: use gradle function `hybridRelease`
-4. from Github validate tag
-5. GH Actions trigger the workflow CI/CD and release happens automatically
+1. Merge PR to `main` branch
+2. Check tasks: `./gradlew tasks --all`
+3. From a Linux machine or WSL with a GPG key, prepare and tag the release: `./gradlew :java-utilities:worklog-cli:hybridRelease`
+4. Validate the signed `v*.*.*` tag on GitHub
+5. The `ci-cd worklog-cli` workflow runs automatically and publishes `worklog-cli-<version>-all.jar` to GitHub Releases
 
 ## Notes
 
@@ -36,6 +36,7 @@ See [GitHub Automation](.github/readme.md) for the workflows, composite actions,
 - Implemented CLI footer examples for `--this-week` in `WorkLogConfig`.
 - Extracted holidays logic to a separate `Holidays` class for modularity.
 - Simplified and generalized `addContentToMarkdownFile` with CLI options (`-a`/`--append` and `-c`/`--content`).
+- Renamed Java Gradle subproject from `lib` to `worklog-cli` (`worklog-cli-<version>-all.jar`), renamed CI/CD workflow & action (`ci-cd worklog-cli` / `worklog-cli-build-test`), added `--today` and `--version`, and simplified CLI option handling (`--dry-run`, single-day `--start`, and proper exit codes).
 
 ## Future Work
 
