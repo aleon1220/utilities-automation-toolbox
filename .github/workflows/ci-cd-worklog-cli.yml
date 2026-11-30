@@ -1,41 +1,49 @@
-name: Java Utilities CI/CD
+name: ci-cd worklog-cli
 
 on:
   push:
     branches: ["main"]
     paths:
       - "java-utilities/**"
-      - ".github/workflows/ci-cd-java-utilities.yml"
-      - ".github/actions/java-build-test/**"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
+      - "gradle/**"
+      - ".github/workflows/ci-cd-worklog-cli.yml"
+      - ".github/actions/worklog-cli-build-test/**"
     tags:
       - "v*.*.*" # semVer tags trigger release job v1.0.0
   pull_request:
     branches: ["main"]
     paths:
       - "java-utilities/**"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
+      - "gradle/**"
+      - ".github/workflows/ci-cd-worklog-cli.yml"
+      - ".github/actions/worklog-cli-build-test/**"
   workflow_dispatch:
 
 permissions:
-  contents: write # Needed for creating GitHub Releases
+  contents: read
 
 jobs:
-  build-test-java:
-    name: Build and Test
+  build-test-worklog-cli:
+    name: Build, Test & Smoke Test worklog-cli
     runs-on: ubuntu-latest
     outputs:
-      app-utils-version: ${{ steps.build.outputs.app-utils-version }}
-      app-utils-fat-jar: ${{ steps.build.outputs.app-utils-fat-jar }}
+      worklog-cli-version: ${{ steps.build.outputs.worklog-cli-version }}
+      worklog-cli-fat-jar: ${{ steps.build.outputs.worklog-cli-fat-jar }}
     steps:
-      - name: Checkout github Repository
+      - name: Checkout GitHub Repository
         uses: actions/checkout@v6.0.2
         # https://github.com/marketplace/actions/checkout
         with:
           # CRITICAL: Axion needs the full git history to calculate versions
           fetch-depth: 0
 
-      - name: Test suite and Build Java Utilities
+      - name: Test, Build & Smoke Test worklog-cli
         id: build
-        uses: ./.github/actions/java-build-test
+        uses: ./.github/actions/worklog-cli-build-test
         with:
           java-version: "25"
           working-directory: .
@@ -44,21 +52,19 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         # https://github.com/marketplace/actions/upload-a-build-artifact
         with:
-          name: java-utilities-fat-jar
-          path: java-utilities/lib/build/libs/${{ steps.build.outputs.app-utils-fat-jar }}
+          name: worklog-cli-fat-jar
+          path: java-utilities/worklog-cli/build/libs/${{ steps.build.outputs.worklog-cli-fat-jar }}
+          retention-days: 14
           if-no-files-found: error
 
   release:
     name: Create GitHub Release
-    needs: build-test-java
+    needs: build-test-worklog-cli
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write # Crucial for creating a GitHub Release
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v6.0.2
-
       - name: Release signing note
         run: |
           echo "====================================================================================="
@@ -69,7 +75,7 @@ jobs:
       - name: Verify Version Calculation
         run: |
           TAG_NAME=${GITHUB_REF#refs/tags/}
-          EXPECTED_TAG="v${{ needs.build-test-java.outputs.app-utils-version }}"
+          EXPECTED_TAG="v${{ needs.build-test-worklog-cli.outputs.worklog-cli-version }}"
           echo "Tag name: $TAG_NAME"
           echo "Expected tag: $EXPECTED_TAG"
           if [ "$TAG_NAME" != "$EXPECTED_TAG" ]; then
@@ -81,7 +87,7 @@ jobs:
         uses: actions/download-artifact@v8.0.1
         # https://github.com/marketplace/actions/download-a-build-artifact
         with:
-          name: java-utilities-fat-jar
+          name: worklog-cli-fat-jar
           path: ./artifact
 
       - name: Create Release and Upload Asset
@@ -90,4 +96,4 @@ jobs:
         with:
           generate_release_notes: true
           tag_name: ${{ github.ref_name }}
-          files: artifact/${{ needs.build-test-java.outputs.app-utils-fat-jar }}
+          files: artifact/${{ needs.build-test-worklog-cli.outputs.worklog-cli-fat-jar }}

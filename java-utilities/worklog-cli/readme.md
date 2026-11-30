@@ -1,103 +1,106 @@
-# WorkLog Library (`java-utilities/lib`)
+# WorkLog CLI (`java-utilities/worklog-cli`)
 
-`org.utils` is a Java utility library designed for automated work log markdown creation, public holiday filtering, date range calculations, and markdown content append operations.
+← Back to [java-utilities README](../README.md)
+
+`org.utils` is a Java 25 CLI utility designed for automated worklog markdown creation, New Zealand public holiday filtering, date range calculations, and markdown content append operations.
 
 ---
 
 ## Architecture & Code Structure
 
-The library consists of three main components under `src/main/java/org/utils`:
+The CLI module consists of three components under `src/main/java/org/utils`:
 
-- **`WorkLogConfig.java`**: Core CLI command and markdown file generator. Uses [Picocli](https://picocli.info/) for command-line parsing and implements `Runnable` to handle command execution (`run()` override).
-- **`Holidays.java`**: Extracted reference dataset for New Zealand public holidays (`NZ_HOLIDAYS_2026`). Provides helper functions `isNZHoliday(LocalDate)` and `getNZHolidayName(LocalDate)`.
+- **`WorkLogConfig.java`**: Core Picocli CLI command and markdown file generator. Implements `Callable<Integer>` (returning standard CLI exit codes) with a backward-compatible `run()` method and a `Clock`-injectable `today()` helper for deterministic testing.
+- **`Holidays.java`**: Reference dataset for New Zealand public holidays (`NZ_HOLIDAYS_2026`), exposing `isNZHoliday(LocalDate)` and `getNZHolidayName(LocalDate)`.
 - **`WorkLogDisplay.java`**: Diagnostic display utility for rendering formatted holiday schedules, counting days remaining until the end of the month, and calculating ISO/NZ week numbers using `WeekFields`.
 
 ---
 
-## Picocli CLI & Run Override (`WorkLogConfig`)
+## Picocli CLI & Execution Flow (`WorkLogConfig`)
 
 ### Command Definition & CLI Options
 
-`WorkLogConfig` is annotated with `@Command` to configure CLI execution metadata and usage examples:
+`WorkLogConfig` is annotated with `@Command(name = "worklog-cli", versionProvider = WorkLogConfig.ManifestVersionProvider.class, ...)`:
 
-| Option | Long Flag | Description | Default / Type |
-|---|---|---|---|
-| `-s` | `--start` | Start date (`YYYY-MM-DD`) | `Optional<LocalDate>` |
-| `-e` | `--end` | End date (`YYYY-MM-DD`) | `Optional<LocalDate>` |
-| `-t` | `--this-week` | Automatically creates WorkLogs for the current work week (Monday to Friday) | `boolean` |
-| `-d` | `--dryrun` | Safely mocks file creation without writing to disk | `boolean` |
-| `-a` | `--append` | Target markdown file path to append content to | `Optional<String>` |
-| `-c` | `--content` | Markdown content to append | `Optional<String>` |
-| `-o` | `--out` | Base output directory | `/mnt/c/workspace/TESTS` |
-| `-h` | `--help` | Display usage help message | `boolean` |
+| Short | Long Flag(s) | Parameter | Description | Default / Type |
+| --- | --- | --- | --- | --- |
+| | `--today` | — | Generate a worklog for today (`today()`) | `boolean` |
+| `-t` | `--this-week` | — | Generate worklogs for the current work week (Mon–Fri) | `boolean` |
+| `-s` | `--start` | `YYYY-MM-DD` | Start date (inclusive); generates a single day when `--end` is omitted | `Optional<LocalDate>` |
+| `-e` | `--end` | `YYYY-MM-DD` | End date (inclusive; requires `--start`) | `Optional<LocalDate>` |
+| `-a` | `--append` | `FILE` | Target markdown file path to append content to | `Optional<String>` |
+| `-c` | `--content` | `TEXT` | Markdown content to append (requires `--append`) | `Optional<String>` |
+| `-o` | `--out` | `DIR` | Base output directory | `/mnt/c/workspace/TESTS` |
+| `-d` | `--dry-run`, `--dryrun` | — | Preview actions without creating or modifying files | `boolean` |
+| `-h` | `--help` | — | Show help message and exit | `boolean` |
+| `-V` | `--version` | — | Show version from JAR manifest (`Implementation-Version`) and exit | `boolean` |
 
-### `run()` Method Override Logic
+### `call()` / `run()` Execution Flow
 
-When executed via Picocli (`new CommandLine(new WorkLogConfig()).execute(args)`), the `run()` override follows a clear control flow:
+When executed via Picocli (`new CommandLine(new WorkLogConfig()).execute(args)`), `call()` returns `CommandLine.ExitCode.OK` (`0`) on success or `CommandLine.ExitCode.USAGE` (`2`) on invalid/conflicting arguments:
 
-1. **Append Mode**: If both `--append` (`-a`) and `--content` (`-c`) are provided:
-   - In dry-run mode (`--dryrun`), outputs mock append logs without mutating files.
-   - Otherwise, invokes `addContentToMarkdownFile(String, String)` to format a daily header (`## YYYY-MM-DD-Day appending`) and append the content.
-   - If only one append flag is supplied, displays an error and usage help.
-2. **Current Week Resolution**: If `--this-week` (`-t`) is set, automatically computes `startDate` as current week's Monday and `endDate` as current week's Friday.
-3. **Date Range Validation & File Generation**:
-   - Validates that `endDate` is not before `startDate` and the span does not exceed 30 days via `performDateValidation`.
-   - Iterates through each date in range:
-     - **Weekend Skip**: Skips Saturday and Sunday via `isWeekend(date)`.
-     - **Holiday Skip**: Skips NZ public holidays via `Holidays.isNZHoliday(date)`.
-     - **Friday Reflection Block**: Appends `textFridayTemplate` containing weekly reflection questions (`## End of week Reflection`).
-     - **Output Directory Creation**: Ensures the target directory (`baseOutputDir/YYYY-MM-DD`) is created.
-
----
-
-## Javadoc Generation Instructions
-
-To generate complete HTML Javadoc documentation for the library, execute the Gradle task from the workspace root in WSL:
-
-```bash
-./gradlew :java-utilities:lib:javadoc
-```
-
-The generated Javadoc files will be located at:
-```
-java-utilities/lib/build/docs/javadoc/index.html
-```
+1. **Mode Conflict Check**: Rejects combining `--append`/`--content` with any date generation flag (`--today`, `--this-week`, `--start`, `--end`), and rejects combining more than one date mode (`--today` vs `--this-week` vs `--start`/`--end`).
+2. **Append Mode**: When `--append` and `--content` are both supplied:
+   - In dry-run mode (`--dry-run` / `--dryrun`), prints mock append logs without touching disk.
+   - Otherwise calls `addContentToMarkdownFile(String, String)` to append a dated header (`## yyyy-MM-dd-EEEE appending`) and content.
+   - Rejects providing only one of `--append` or `--content`.
+3. **Date Resolution**:
+   - `--today`: Sets both `startDate` and `endDate` to `today()`.
+   - `--this-week`: Sets `startDate` to Monday and `endDate` to Friday of the current week.
+   - `--start` alone: Defaults `endDate = startDate` to generate a single day.
+   - `--end` alone: Returns usage error (`--end requires --start`).
+4. **Validation & Single-Write Generation**:
+   - Validates `endDate >= startDate` and span ≤ 30 days via `isValidDateRange` / `performDateValidation`.
+   - Loads `templates/worklog-day.md` once per run (skipped in dry-run mode).
+   - Iterates each date in range, skipping weekends (`isWeekend`) and NZ public holidays (`Holidays.isNZHoliday`), appending `textFridayTemplate` in-memory on Fridays before writing each file in a single UTF-8 `Files.writeString` call under `<out>/<YYYY-MM-DD>/`.
 
 ---
 
-## Running Smoke Tests & Verification
-
-### Unit Test Suite
-
-The library includes automated JUnit 5 and AssertJ tests located in `src/test/java/org/utils/WorkLogConfigTest.java`.
-
-To execute all tests via Gradle in WSL:
+## Javadoc Generation
 
 ```bash
-./gradlew :java-utilities:lib:test
+./gradlew :java-utilities:worklog-cli:javadoc
+```
+
+Generated HTML output:
+```
+java-utilities/worklog-cli/build/docs/javadoc/index.html
+```
+
+---
+
+## Testing & Verification
+
+### Unit Test Suite & Coverage
+
+Automated JUnit 5 + AssertJ tests live in `src/test/java/org/utils/WorkLogConfigTest.java`, with JaCoCo enforcing ≥ 80% coverage on `org.utils.WorkLogConfig`:
+
+```bash
+./gradlew :java-utilities:worklog-cli:test
 ```
 
 ### Interactive Smoke Testing
 
-You can run smoke tests against the CLI directly using Gradle:
-
 ```bash
-# Display help menu
-./gradlew :java-utilities:lib:run --args="--help"
+# Display help and version
+./gradlew :java-utilities:worklog-cli:run --args="--help"
+./gradlew :java-utilities:worklog-cli:run --args="--version"
 
-# Perform a dry-run for the current work week
-./gradlew :java-utilities:lib:run --args="--this-week --dryrun"
+# Dry-run for today, a single date, and the current work week
+./gradlew :java-utilities:worklog-cli:run --args="--today --dry-run"
+./gradlew :java-utilities:worklog-cli:run --args="-s 2026-03-10 --dry-run"
+./gradlew :java-utilities:worklog-cli:run --args="--this-week --dry-run"
 
-# Perform a dry-run append operation
-./gradlew :java-utilities:lib:run --args="-a /tmp/test.md -c 'Smoke test note' --dryrun"
+# Dry-run append operation
+./gradlew :java-utilities:worklog-cli:run --args="-a /tmp/test.md -c 'Smoke test note' --dry-run"
 ```
 
 ---
 
 ## Future Work
 
-- [ ] **Enhanced Logging**: Add detailed logger output showing output directories and exact generated file names upon execution completion.
-- [ ] **Dynamic & Multi-Year Holiday Support**: Expand `Holidays.java` to dynamically calculate Easter/movable holidays or support multi-year / multi-region holiday sets.
-- [ ] **Customizable Templates**: Allow users to specify external template files via CLI parameters instead of relying solely on built-in classpath resources.
+- [ ] **Enhanced Logging**: Add structured logging levels (`--verbose` / `--quiet`) alongside output summaries.
+- [ ] **Dynamic & Multi-Year Holiday Support**: Expand `Holidays.java` to dynamically calculate movable holidays or support multi-year / multi-region holiday sets.
+- [ ] **Customizable Templates**: Allow specifying external template files via CLI option instead of relying solely on built-in classpath resources.
 - [ ] **Configurable Work Schedules**: Support custom work-week definitions (e.g. 4-day work weeks or custom weekend days).
-- [ ] javadoc has 16 warnings
+- [ ] **Javadoc Cleanup**: Add Javadoc comments to resolve remaining public API Javadoc warnings.

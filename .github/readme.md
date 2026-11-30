@@ -8,14 +8,16 @@ monitor and debug these workflows, see the [workflows guide](workflows/readme.md
 
 ## Workflows
 
-| Workflow | What it does |
-| --- | --- |
-| [Github Repos Reporter](workflows/orchestrator-reporter.yml) | Builds a step summary of improvement branches across the org's repos |
-| [Create Monthly Improvement Branches](workflows/orchestrator-prep-monthly-cycle.yml) | Cuts the current month's `yyyy-mm-month-improvements` branch from `main` in recently active repos, then runs the reporter |
-| [Monthly Branch Improvement Sync](workflows/orchestrator-monthly-pr-sync.yml) | Runs on the 1st of each month and opens PRs for the previous month's improvement branches |
-| [Add Collaborators to Repositories](workflows/add-collaborators.yml) | Grants a user or team access to one or all repos |
-| [Java Utilities CI/CD](workflows/ci-cd-java-utilities.yml) | Builds and tests `java-utilities`, and releases on `v*.*.*` tags |
-| [Smoke Test](workflows/manual-smoke-test.yml) | Manual check that GitHub Actions runs on `main` |
+Workflows are prefixed (`ci-cd`, `github-admin`, `github-orchestrate`) so the GitHub Actions UI groups them A–Z automatically.
+
+| Workflow | File | What it does |
+| --- | --- | --- |
+| `ci-cd worklog-cli` | [ci-cd-worklog-cli.yml](workflows/ci-cd-worklog-cli.yml) | Lints, tests (JaCoCo ≥ 80%), packages, and smoke-tests `java-utilities/worklog-cli`, and releases `worklog-cli-<version>-all.jar` on `v*.*.*` tags |
+| `github-admin Add Collaborators to Repositories` | [add-collaborators.yml](workflows/add-collaborators.yml) | Grants a user or team access to one or all repos |
+| `github-orchestrate Create Monthly Improvement Branches` | [orchestrator-prep-monthly-cycle.yml](workflows/orchestrator-prep-monthly-cycle.yml) | Cuts the current month's `yyyy-mm-month-improvements` branch from `main` in recently active repos, then runs the reporter |
+| `github-orchestrate Monthly Branch Sync` | [orchestrator-monthly-pr-sync.yml](workflows/orchestrator-monthly-pr-sync.yml) | Runs on the 1st of each month and opens PRs for the previous month's improvement branches |
+| `github-orchestrate Repos Reporter` | [orchestrator-reporter.yml](workflows/orchestrator-reporter.yml) | Builds a step summary and JSON/CSV artifact of improvement branches and commit trends across one or more owners |
+| `github-orchestrate Smoke Test actions workflow` | [manual-smoke-test.yml](workflows/manual-smoke-test.yml) | Manual check that GitHub Actions runs on `main` |
 
 ## Composite actions
 
@@ -23,7 +25,7 @@ monitor and debug these workflows, see the [workflows guide](workflows/readme.md
 | --- | --- |
 | [report-repos](actions/report-repos/action.yml) | Collects branch, PR and comparison data and writes the reporter summary |
 | [validate-gh-token](actions/validate-gh-token/action.yml) | Validates GitHub CLI authentication and token permissions |
-| [java-build-test](actions/java-build-test/action.yml) | Sets up Java and Gradle, builds the project and creates the fat JAR |
+| [worklog-cli-build-test](actions/worklog-cli-build-test/action.yml) | Sets up Java 25 and Gradle, verifies formatting and tests, packages `worklog-cli-<version>-all.jar`, and runs CLI smoke tests |
 
 Shared helpers live in [scripts/](scripts/). [logging.sh](scripts/logging.sh) provides the
 `log` function used by the composite action steps.

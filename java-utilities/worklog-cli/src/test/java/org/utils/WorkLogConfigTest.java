@@ -11,7 +11,9 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 import picocli.CommandLine;
@@ -19,7 +21,7 @@ import picocli.CommandLine;
 class WorkLogConfigTest {
 
     @Test
-    void methodRunLibraryReturnsTrue() {
+    void methodRunWorkLogCliReturnsTrue() {
         WorkLogConfig classUnderTest = new WorkLogConfig();
         classUnderTest.baseOutputDir = "mocked";
         assertDoesNotThrow(() -> classUnderTest.run(), "run() should execute without throwing an exception");
@@ -344,6 +346,214 @@ class WorkLogConfigTest {
         String content = Files.readString(file);
         assertThat(content).contains("CLI initial");
         assertThat(content).contains("CLI appended note");
+    }
+
+    @Test
+    void testTodayGeneratesSingleFileForWeekday(@TempDir Path tempDir) throws IOException {
+        LocalDate thursday = LocalDate.of(2026, 3, 5);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(thursday);
+        config.today = true;
+        config.baseOutputDir = tempDir.toString();
+
+        config.run();
+
+        Path outputDir = tempDir.resolve("2026-03-05");
+        Path expectedFile = outputDir.resolve("2026-03-05-Thursday.md");
+        assertThat(Files.exists(expectedFile)).isTrue();
+
+        String content = Files.readString(expectedFile);
+        assertThat(content).contains("2026-03-05-Thursday");
+        assertThat(content).doesNotContain("week_reflection");
+    }
+
+    @Test
+    void testTodayGeneratesFridayWithReflection(@TempDir Path tempDir) throws IOException {
+        LocalDate friday = LocalDate.of(2026, 3, 6);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(friday);
+        config.today = true;
+        config.baseOutputDir = tempDir.toString();
+
+        config.run();
+
+        Path expectedFile = tempDir.resolve("2026-03-06").resolve("2026-03-06-Friday.md");
+        assertThat(Files.exists(expectedFile)).isTrue();
+
+        String content = Files.readString(expectedFile);
+        assertThat(content).contains("2026-03-06-Friday");
+        assertThat(content).contains("week_reflection");
+    }
+
+    @Test
+    void testTodaySkipsWeekend(@TempDir Path tempDir) {
+        LocalDate saturday = LocalDate.of(2026, 3, 7);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(saturday);
+        config.today = true;
+        config.baseOutputDir = tempDir.toString();
+
+        String output = captureStdout(config::run);
+
+        assertThat(output).contains("Skipping Weekend for 2026-03-07-Saturday");
+        assertThat(output).contains("Summary: 0 file(s) generated in");
+        assertThat(Files.exists(tempDir.resolve("2026-03-07").resolve("2026-03-07-Saturday.md"))).isFalse();
+    }
+
+    @Test
+    void testTodaySkipsNZHoliday(@TempDir Path tempDir) {
+        LocalDate waitangiDay = LocalDate.of(2026, 2, 6);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(waitangiDay);
+        config.today = true;
+        config.baseOutputDir = tempDir.toString();
+
+        String output = captureStdout(config::run);
+
+        assertThat(output).contains("Skipping new Zealand Holiday Waitangi Day");
+        assertThat(output).contains("Summary: 0 file(s) generated in");
+        assertThat(Files.exists(tempDir.resolve("2026-02-06").resolve("2026-02-06-Friday.md"))).isFalse();
+    }
+
+    @Test
+    void testTodayDryRun(@TempDir Path tempDir) {
+        LocalDate thursday = LocalDate.of(2026, 3, 5);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(thursday);
+        config.today = true;
+        config.dryrun = true;
+        config.baseOutputDir = tempDir.toString();
+
+        String output = captureStdout(config::run);
+
+        assertThat(output).contains("[DRY RUN] Would create file 2026-03-05-Thursday.md");
+        assertThat(output).contains("[DRY RUN] Summary: 1 file(s) would be generated in");
+        assertThat(Files.exists(tempDir.resolve("2026-03-05"))).isFalse();
+    }
+
+    @Test
+    void testConflictingOptionsReturnUsageExitCode(@TempDir Path tempDir) {
+        WorkLogConfig conflictThisWeek = new WorkLogConfig();
+        conflictThisWeek.today = true;
+        conflictThisWeek.thisWeek = true;
+        conflictThisWeek.baseOutputDir = tempDir.toString();
+
+        String outputThisWeek = captureStdout(() -> assertThat(conflictThisWeek.call()).isEqualTo(CommandLine.ExitCode.USAGE));
+        assertThat(outputThisWeek).contains("Cannot combine --today, --this-week, and --start/--end");
+
+        WorkLogConfig conflictStart = new WorkLogConfig();
+        conflictStart.today = true;
+        conflictStart.startDate = Optional.of(LocalDate.of(2026, 3, 1));
+        conflictStart.baseOutputDir = tempDir.toString();
+
+        String outputStart = captureStdout(() -> assertThat(conflictStart.call()).isEqualTo(CommandLine.ExitCode.USAGE));
+        assertThat(outputStart).contains("Cannot combine --today, --this-week, and --start/--end");
+
+        WorkLogConfig conflictThisWeekAndEnd = new WorkLogConfig();
+        conflictThisWeekAndEnd.thisWeek = true;
+        conflictThisWeekAndEnd.endDate = Optional.of(LocalDate.of(2026, 3, 5));
+        conflictThisWeekAndEnd.baseOutputDir = tempDir.toString();
+
+        String outputWeekEnd = captureStdout(() -> assertThat(conflictThisWeekAndEnd.call()).isEqualTo(CommandLine.ExitCode.USAGE));
+        assertThat(outputWeekEnd).contains("Cannot combine --today, --this-week, and --start/--end");
+
+        WorkLogConfig conflictAppendAndToday = new WorkLogConfig();
+        conflictAppendAndToday.today = true;
+        conflictAppendAndToday.appendFile = Optional.of(tempDir.resolve("note.md").toString());
+        conflictAppendAndToday.appendContent = Optional.of("note");
+
+        String outputAppendConflict = captureStdout(() -> assertThat(conflictAppendAndToday.call()).isEqualTo(CommandLine.ExitCode.USAGE));
+        assertThat(outputAppendConflict).contains("Cannot combine --append/--content with date generation options");
+    }
+
+    @Test
+    void testStartWithoutEndGeneratesSingleDay(@TempDir Path tempDir) throws IOException {
+        LocalDate tuesday = LocalDate.of(2026, 3, 10);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(tuesday);
+
+        int exitCode = new CommandLine(config)
+                .execute("--start", "2026-03-10", "--out", tempDir.toString());
+
+        assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        Path expectedFile = tempDir.resolve("2026-03-10").resolve("2026-03-10-Tuesday.md");
+        assertThat(Files.exists(expectedFile)).isTrue();
+        assertThat(Files.readString(expectedFile)).contains("2026-03-10-Tuesday");
+    }
+
+    @Test
+    void testEndWithoutStartReturnsUsageError(@TempDir Path tempDir) {
+        WorkLogConfig config = new WorkLogConfig();
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config)
+                    .execute("--end", "2026-03-10", "--out", tempDir.toString());
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+
+        assertThat(output).contains("--end requires --start");
+    }
+
+    @Test
+    void testDryRunAndLegacyDryrunAliasesBothWork(@TempDir Path tempDir) {
+        LocalDate wednesday = LocalDate.of(2026, 3, 4);
+
+        WorkLogConfig dryRunDash = new WorkLogConfig();
+        dryRunDash.clock = fixedClock(wednesday);
+        int codeDash = new CommandLine(dryRunDash).execute("--today", "--dry-run", "--out", tempDir.toString());
+        assertThat(codeDash).isEqualTo(CommandLine.ExitCode.OK);
+        assertThat(Files.exists(tempDir.resolve("2026-03-04"))).isFalse();
+
+        WorkLogConfig dryRunLegacy = new WorkLogConfig();
+        dryRunLegacy.clock = fixedClock(wednesday);
+        int codeLegacy = new CommandLine(dryRunLegacy).execute("--today", "--dryrun", "--out", tempDir.toString());
+        assertThat(codeLegacy).isEqualTo(CommandLine.ExitCode.OK);
+        assertThat(Files.exists(tempDir.resolve("2026-03-04"))).isFalse();
+    }
+
+    @Test
+    void testVersionOptionExitsZero() {
+        int exitCode = new CommandLine(new WorkLogConfig()).execute("--version");
+        assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+    }
+
+    @Test
+    void testCommandLineExecuteToday(@TempDir Path tempDir) throws IOException {
+        LocalDate wednesday = LocalDate.of(2026, 3, 4);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(wednesday);
+
+        int exitCode = new CommandLine(config)
+                .execute("--today", "--out", tempDir.toString());
+
+        assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        Path expectedFile = tempDir.resolve("2026-03-04").resolve("2026-03-04-Wednesday.md");
+        assertThat(Files.exists(expectedFile)).isTrue();
+        assertThat(Files.readString(expectedFile)).contains("2026-03-04-Wednesday");
+    }
+
+    @Test
+    void testCommandLineExecuteInvalidRangeReturnsUsageExitCode(@TempDir Path tempDir) {
+        int exitCode = new CommandLine(new WorkLogConfig())
+                .execute("--start", "2026-04-01", "--end", "2026-03-01", "--out", tempDir.toString());
+        assertThat(exitCode).isEqualTo(CommandLine.ExitCode.USAGE);
+    }
+
+    private static Clock fixedClock(LocalDate date) {
+        ZoneId zone = ZoneId.systemDefault();
+        return Clock.fixed(date.atStartOfDay(zone).toInstant(), zone);
+    }
+
+    private static String captureStdout(Runnable action) {
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        try {
+            System.setOut(new PrintStream(outputStream, true, StandardCharsets.UTF_8));
+            action.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return outputStream.toString(StandardCharsets.UTF_8);
     }
 
     private static int countOccurrences(String text, String search) {

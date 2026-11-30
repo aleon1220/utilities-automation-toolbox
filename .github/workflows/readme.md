@@ -49,7 +49,9 @@ gitGraph
 
 ```
 
-## githhub CLI Cheat Sheet: Running Workflows & Actions Locally
+## GitHub CLI Cheat Sheet: Running Workflows & Actions Locally
+
+← Back to [GitHub Automation](../readme.md)
 
 ### Prerequisites
 
@@ -67,39 +69,25 @@ gh auth login  # If needed
 
 #### List all workflows in the repository
 
-- List all workflows
-
-    ```bash
-    gh workflow list
-    ```
-
 ```bash
+# List all workflows (sorted A-Z by prefix: ci-cd, github-admin, github-orchestrate)
+gh workflow list
 
-# List specific workflow by name
-gh workflow list --workflow="orchestrator-reporter"
-```
-
-#### View workflow file content
-
-```bash
-# View workflow file
+# View a specific workflow file
 gh workflow view orchestrator-reporter.yml
+gh workflow view ci-cd-worklog-cli.yml
 
-# View with detailed information
-gh workflow view orchestrator-reporter.yml --json=content
+# View with JSON metadata
+gh workflow view orchestrator-reporter.yml --json=name,path,state
 ```
 
-### List & Monitor github Runs
+### List & Monitor GitHub Runs
 
 #### List workflow runs
 
-- List all runs for a specific workflow
-
-    ```bash
-    gh run list --workflow="orchestrator-reporter.yml"
-    ```
-
 ```bash
+# List all runs for a specific workflow
+gh run list --workflow="orchestrator-reporter.yml"
 
 # List runs with specific status
 gh run list --workflow="orchestrator-reporter.yml" --status=completed
@@ -122,23 +110,33 @@ gh run view <RUN_ID>
 # View with detailed log output
 gh run view <RUN_ID> --log
 
-# View full verbose output
+# View failed step logs only
 gh run view <RUN_ID> --log-failed
 ```
 
 ### Trigger Workflow Dispatch
 
-#### Manually trigger a workflow with inputs
+#### Manually trigger workflows with current inputs
 
 ```bash
-# Trigger orchestrator-reporter with repo filter
+# Trigger github-orchestrate Repos Reporter (single owner or 'all')
 gh workflow run orchestrator-reporter.yml \
-  -f repo_filter="composite-app"
+  -f org_name="aleon1220" \
+  -f report_action="full_report" \
+  -f behind_threshold="10"
 
-# Trigger orchestrator-prep-monthly-cycle
+# Trigger multi-owner report across all configured accounts/orgs
+gh workflow run orchestrator-reporter.yml \
+  -f org_name="all" \
+  -f report_action="full_report"
+
+# Trigger github-orchestrate Create Monthly Improvement Branches
 gh workflow run orchestrator-prep-monthly-cycle.yml
 
-# Trigger add-collaborators workflow
+# Trigger ci-cd worklog-cli build, test, and smoke test
+gh workflow run ci-cd-worklog-cli.yml
+
+# Trigger github-admin Add Collaborators to Repositories
 gh workflow run add-collaborators.yml \
   -f collaborator_type="user" \
   -f collaborator_name="username" \
@@ -147,8 +145,6 @@ gh workflow run add-collaborators.yml \
 ```
 
 ### Advanced Filtering & Queries
-
-#### Filter runs by various criteria
 
 ```bash
 # List runs from specific branch
@@ -161,7 +157,7 @@ gh run list --actor="USERNAME" --workflow="orchestrator-reporter.yml"
 gh run list --workflow="orchestrator-reporter.yml" \
   --json=status,conclusion,headSha,createdAt
 
-# Complex JSON query
+# Find failed runs with details
 gh run list --workflow="orchestrator-reporter.yml" --limit=50 \
   --json=databaseId,status,conclusion,createdAt,updatedAt,name,headBranch \
   --jq '.[] | select(.conclusion=="failure")'
@@ -169,26 +165,13 @@ gh run list --workflow="orchestrator-reporter.yml" --limit=50 \
 
 ### Debugging & Troubleshooting
 
-#### Download logs from a run
-
 ```bash
 # Download all logs from a run
 gh run download <RUN_ID> --dir=./logs
 
-# View logs for specific step
+# View logs for a specific step
 gh run view <RUN_ID> --log | grep "step_name"
-```
 
-#### Check workflow syntax
-
-```bash
-# Validate workflow file (requires workflow-run command)
-# Alternative: check GitHub UI or use local act tool
-```
-
-#### View job logs
-
-```bash
 # List jobs in a run
 gh run view <RUN_ID> --json=jobs
 
@@ -209,29 +192,22 @@ brew install act
 
 # Windows with Scoop
 scoop install act
-
-# Or download from releases
 ```
 
-#### Run workflows locally `act`
-
-- List available workflows locally
-
-    ```bash
-    act --list
-    ```
+#### Run workflows locally with `act`
 
 ```bash
+# List available workflows locally
+act --list
 
-# Run default workflow
-act
-
-# Run specific workflow
+# Run specific job
 act -j "report-all-repos"
 
-# Run with workflow dispatch inputs
+# Run with workflow_dispatch inputs
 act workflow_dispatch \
-  -i repo_filter="composite-app"
+  -W .github/workflows/orchestrator-reporter.yml \
+  --input org_name="aleon1220" \
+  --input report_action="full_report"
 
 # Run with secrets from environment
 act -s GH_TOKEN="ghp_xxxx" \
@@ -246,25 +222,18 @@ act --reuse
 
 ### Useful JSON Output Patterns
 
-#### Get all runs as CSV-like output
-
 ```bash
+# Get all runs as CSV-like output
 gh run list --workflow="orchestrator-reporter.yml" \
   --json=databaseId,status,conclusion,createdAt,name \
   --jq -r '.[] | [.databaseId, .status, .conclusion, .createdAt, .name] | @csv'
-```
 
-#### Find failed runs
-
-```bash
+# Find failed runs
 gh run list --workflow="orchestrator-reporter.yml" \
   --json=databaseId,conclusion,createdAt \
   --jq '.[] | select(.conclusion=="failure")'
-```
 
-#### Get recent runs with timestamps
-
-```bash
+# Get recent runs with timestamps
 gh run list --workflow="orchestrator-reporter.yml" --limit=10 \
   --json=databaseId,createdAt,updatedAt,status \
   --jq '.[] | "\(.databaseId) | Created: \(.createdAt) | Updated: \(.updatedAt) | \(.status)"'
@@ -272,20 +241,33 @@ gh run list --workflow="orchestrator-reporter.yml" --limit=10 \
 
 ### Common Workflows Reference
 
-#### orchestrator-reporter.yml
+#### `ci-cd-worklog-cli.yml` (`ci-cd worklog-cli`)
+
+```bash
+# List recent runs
+gh run list --workflow="ci-cd-worklog-cli.yml"
+
+# Trigger manually
+gh workflow run ci-cd-worklog-cli.yml
+
+# View latest run
+gh run view $(gh run list --workflow="ci-cd-worklog-cli.yml" --json=databaseId --limit=1 --jq='.[0].databaseId')
+```
+
+#### `orchestrator-reporter.yml` (`github-orchestrate Repos Reporter`)
 
 ```bash
 # List all runs
 gh run list --workflow="orchestrator-reporter.yml"
 
-# Trigger manually
-gh workflow run orchestrator-reporter.yml -f repo_filter="utilities"
+# Trigger manually for all owners
+gh workflow run orchestrator-reporter.yml -f org_name="all" -f report_action="full_report"
 
 # View latest run
 gh run view $(gh run list --workflow="orchestrator-reporter.yml" --json=databaseId --limit=1 --jq='.[0].databaseId')
 ```
 
-#### orchestrator-prep-monthly-cycle.yml
+#### `orchestrator-prep-monthly-cycle.yml` (`github-orchestrate Create Monthly Improvement Branches`)
 
 ```bash
 # List all runs
@@ -301,7 +283,17 @@ gh workflow run orchestrator-prep-monthly-cycle.yml -f force_run=true
 gh run view $(gh run list --workflow="orchestrator-prep-monthly-cycle.yml" --json=databaseId --limit=1 --jq='.[0].databaseId') --log
 ```
 
-#### add-collaborators.yml
+#### `orchestrator-monthly-pr-sync.yml` (`github-orchestrate Monthly Branch Sync`)
+
+```bash
+# List all runs
+gh run list --workflow="orchestrator-monthly-pr-sync.yml"
+
+# Trigger manually
+gh workflow run orchestrator-monthly-pr-sync.yml
+```
+
+#### `add-collaborators.yml` (`github-admin Add Collaborators to Repositories`)
 
 ```bash
 # List all runs
@@ -324,7 +316,7 @@ gh run view <RUN_ID> --log | grep -i "summary"
 
    ```bash
    LATEST_RUN=$(gh run list --workflow="orchestrator-reporter.yml" --limit=1 --json=databaseId --jq='.[0].databaseId')
-   gh run view $LATEST_RUN --log
+   gh run view "$LATEST_RUN" --log
    ```
 
 2. **Monitor a running workflow**
@@ -333,10 +325,10 @@ gh run view <RUN_ID> --log | grep -i "summary"
    watch -n 5 'gh run view <RUN_ID>'
    ```
 
-3. **Get notified when workflow completes**
+3. **Wait for a workflow run to complete**
 
    ```bash
-   while [ $(gh run view <RUN_ID> --json=status --jq='.status') != "completed" ]; do sleep 30; done && echo "Workflow completed!"
+   gh run watch <RUN_ID>
    ```
 
 4. **Export workflow runs to file**

@@ -1,265 +1,167 @@
 # java-utilities
 
-A collection of Java CLI utilities designed to automate repetitive tasks.
+← Back to the [main README](../README.md) · Module details: [worklog-cli](worklog-cli/readme.md)
 
-This project is part of the `utilities-automation-toolbox` and provides a set of operations that can be run on-demand, weekly, or randomly to streamline developer workflows.
+A collection of Java 25 CLI utilities in `utilities-automation-toolbox` designed to automate repetitive developer workflows.
 
-Currently, the primary tool included is the **WorkLog markdown generator**, which automates the creation of daily work logs in markdown format.
+The primary utility is **`worklog-cli`**, a Picocli-based markdown generator that creates structured daily worklog files (skipping weekends and New Zealand public holidays) or appends timestamped notes to existing markdown files.
 
-## CLI utility WorkLog markdown
+- **File Name Format**: `yyyy-MM-dd-EEEE.md` (example: `2026-03-17-Tuesday.md`)
+- **Output Directory Pattern**: `<out>/<YYYY-MM-DD>/`
 
-WorkLog Markdown is a Picocli-based CLI automation tool used to generate markdown worklog files on demand using New Zealand Holidays.
+---
 
-uses the format **File Name Format yyyy-MM-dd-EEEE.md** Example: `2026-03-17-Tuesday.md`
+## 📘 `worklog-cli` Options & Usage
 
-## 📘 WorkLogConfig – Core & Usage Guide
+| Option | Argument | Description |
+| --- | --- | --- |
+| `--today` | — | Generate a worklog for today |
+| `-t`, `--this-week` | — | Generate worklogs for the current work week (Mon–Fri) |
+| `-s`, `--start` | `YYYY-MM-DD` | Start date (inclusive); generates a single day when `--end` is omitted |
+| `-e`, `--end` | `YYYY-MM-DD` | End date (inclusive; requires `--start`, max 30-day span) |
+| `-a`, `--append` | `FILE` | Target markdown file path to append content to |
+| `-c`, `--content` | `TEXT` | Markdown content to append (requires `--append`) |
+| `-o`, `--out` | `DIR` | Base output directory (default: `/mnt/c/workspace/TESTS`) |
+| `-d`, `--dry-run`, `--dryrun` | — | Preview actions without creating or modifying files |
+| `-h`, `--help` | — | Show help message and exit |
+| `-V`, `--version` | — | Show version information and exit |
 
-## Core Responsibilities
+### Quick Examples
 
-### **CLI Argument Parsing**
+```bash
+# Generate today's worklog
+java -jar worklog-cli-0.3.1-all.jar --today
 
-The tool uses **Picocli** to accept command‑line arguments:
+# Preview today's worklog without writing files
+java -jar worklog-cli-0.3.1-all.jar --today --dry-run
 
-| Option                 | Description                                                         |
-| ---------------------- | ------------------------------------------------------------------- |
-| `-s`, `--start`        | Start date `YYYY-MM-DD`                                             |
-| `-e`, `--end`          | End date `YYYY-MM-DD`                                               |
-| `-t`, `--this-week`    | Creates WorkLogs for this work week (Monday to Friday)              |
-| `-d`, `--dryrun`       | Safely execute and mock the execution                               |
-| `-o`, `--out`          | Base output directory (defaults to `/mnt/c/workspace/TESTS`)        |
-| `-a`, `--append`       | Target markdown file path to append content to                      |
-| `-c`, `--content`      | Markdown content to append                                          |
-| `-h`, `--help`         | Displays the help message and execution examples                    |
+# Generate the current work week (Mon-Fri)
+java -jar worklog-cli-0.3.1-all.jar --this-week
 
-***
+# Generate a single specific day (--end defaults to --start)
+java -jar worklog-cli-0.3.1-all.jar -s 2026-03-10
 
-## **Markdown File Generation & Content Appending**
+# Generate a date range into a custom directory
+java -jar worklog-cli-0.3.1-all.jar -s 2026-05-20 -e 2026-05-23 -o ./worklogs
 
-The utility generates 1 **markdown `.md` file per business day** within the given date range, or appends notes to an existing markdown file.
+# Append a timestamped note to an existing markdown file
+java -jar worklog-cli-0.3.1-all.jar -a ./notes.md -c "Completed ticket PROJ-123"
+```
 
-### **Content Behavior**
+### Behavior & Exit Codes
 
-* Inserts a **title header** for the date.
-* Inserts the **daily worklog markdown template**.
-* When date falls on a **Friday**, the tool appends additional sections:
-  * **Reflection**
-  * **Learning & Next Goals**
-* Skips Weekends (Saturday & Sunday)
-* Skips New Zealand Public Holidays (hardcoded for 2026)
-* Supports **appending markdown content** with a timestamp header using `--append` (`-a`) and `--content` (`-c`) flags.
+- Inserts the formatted date header (`# yyyy-MM-dd-EEEE`) and daily markdown template (`templates/worklog-day.md`).
+- Appends the **End of week Reflection** section automatically on **Fridays**.
+- Skips **weekends** (Saturday & Sunday) and **New Zealand Public Holidays** (2026 schedule).
+- Validates mutually exclusive modes (`--today`, `--this-week`, `--start`/`--end`, and `--append`/`--content` cannot be combined).
+- **Exit codes**: `0` on success, `2` on invalid or conflicting CLI options/date ranges.
 
-***
+---
 
 ## 📋 Prerequisites
 
-Before building or running the utilities, ensure you have the following installed
+- **Java JDK 25** (configured via Gradle Java toolchain).
+- **Gradle Wrapper** (`./gradlew`, pinned to Gradle 9.3.1).
+- **WSL (Optional)**: Recommended on Windows 11 for running bash release/build commands.
 
-* **Java JDK 25**: The project uses Java 25 toolchain features.
-* **Gradle**: While the project includes a Gradle wrapper (`gradlew`), having Gradle installed locally can be helpful.
-* **WSL (Optional)**: Highly recommended if you are developing on Windows 11, as the scripts and commands are optimized for a Linux-like environment (e.g., Ubuntu 24).
+---
 
-***
+## 📦 Signed Release Process
 
-## Signed release process 📟📦
+Execute from `main` in an environment configured for GPG tag signing:
 
-the process is best executed in an environment that supports gpg for signing with encryption keys the tag/commit
+```bash
+# Check existing tags
+git tag
 
-* check current version
+# Print signed tag & push instructions for the calculated version
+./gradlew :java-utilities:worklog-cli:hybridRelease
+```
 
- ```bash
- git tag
- ```
+Once the signed `v*.*.*` tag is pushed, ⚙️ [`ci-cd worklog-cli`](https://github.com/aleon1220/utilities-automation-toolbox/actions/workflows/ci-cd-worklog-cli.yml) builds, tests, smoke-tests, and publishes `worklog-cli-<version>-all.jar` to [GitHub Releases](https://github.com/aleon1220/utilities-automation-toolbox/releases).
 
-* run the gradle function prepared to handle the hybrid release
+---
 
- ```bash
- ./gradlew hybridRelease
- ```
+## 🚀 Building & Running the Fat JAR
 
-* the CI workflow ⚙️ [Java Utilities CI/CD](https://github.com/aleon1220/utilities-automation-toolbox/actions/workflows/ci-cd-java-utilities.yml) runs automatically as soon as the git tag is pushed
-* [Github release](https://github.com/aleon1220/utilities-automation-toolbox/releases) is automatically created with the jar library
+### Local Build & Execution
 
-## 🚀 Executing the Java utilities
+Run from the repository root:
 
-### Local Execution & Release Fat Jar
+```bash
+# Check current version
+./gradlew :java-utilities:worklog-cli:currentVersion
 
-execute from main branch and root gradle project directory. Simplified local build with the gradle wrapper to fix a specific gradle version
+# Test (includes JaCoCo >= 80% coverage check) and package Fat JAR
+./gradlew :java-utilities:worklog-cli:clean :java-utilities:worklog-cli:test :java-utilities:worklog-cli:shadowJar
 
-* check current version
+# Resolve versioned Fat JAR name
+UTIL_APP_VERSION=$(./gradlew -q :java-utilities:worklog-cli:getVersion)
+UTIL_JAR_NAME="worklog-cli-${UTIL_APP_VERSION}-all.jar"
+ls -lh "./java-utilities/worklog-cli/build/libs/${UTIL_JAR_NAME}"
 
- ```bash
- ./gradlew currentVersion
- ```
+# Copy to execution sandbox (example for WSL on Windows 11)
+EXECUTION_SANDBOX="/mnt/c/workspace/TESTS/"
+mkdir -pv "$EXECUTION_SANDBOX"
+cp "./java-utilities/worklog-cli/build/libs/${UTIL_JAR_NAME}" "$EXECUTION_SANDBOX"
 
-* gradle plugin help
-  
- ```bash
- ./gradlew -q help --task shadowJar
- ```
+# Smoke test
+pushd "$EXECUTION_SANDBOX" || exit
+java -jar "$UTIL_JAR_NAME" --version
+java -jar "$UTIL_JAR_NAME" --today --dry-run
+java -jar "$UTIL_JAR_NAME" --this-week --dry-run
+popd || exit
+```
 
-* build Fat jar
-
- ```bash
- ./gradlew clean build shadowJar
- ```
-
-* output location `ls -lha ./java-utilities/lib/build/libs/`
-* the java archive with all dependencies fat/uber JAR is versioned e.g. `lib-0.1.1-all.jar`
-* obtain the current version
-
-  ```bash
-  UTIL_APP_VERSION=$(./gradlew getVersion --quiet)
-  UTIL_JAR_NAME="lib-$UTIL_APP_VERSION-all.jar"
-  ```
-
-* copy file to execution sandbox if using WSL from Windows11
-
-  ```bash
-  EXECUTION_SANDBOX="/mnt/c/workspace/TESTS/"
-  cp ./java-utilities/lib/build/libs/$UTIL_JAR_NAME $EXECUTION_SANDBOX
-  ```
-
-* navigate to sandbox
-
-  ```bash
-  pushd $EXECUTION_SANDBOX
-  ```
-
-* smoke test the execution
-
-  ```bash
-  java -jar $UTIL_JAR_NAME --this-week --dryrun
-  ```
-
-* copy or move the file to your target workspace directory
-
-todo: implement a dynamic way to identify whether windows or linux
-
-### Fetch and Run Latest Java archive from GitHub Release
-
-You can download and execute the latest release directly by fetching the version via the GitHub API and running it in the standardized sandbox pattern:
-
-* Set up the execution sandbox
+### Download & Run Latest GitHub Release
 
 ```bash
 EXECUTION_SANDBOX="/mnt/c/workspace/TESTS/"
 mkdir -pv "$EXECUTION_SANDBOX"
 pushd "$EXECUTION_SANDBOX" || exit
+
+LATEST_VERSION=$(curl -s https://api.github.com/repos/aleon1220/utilities-automation-toolbox/releases/latest \
+  | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+UTIL_JAR_NAME="worklog-cli-${LATEST_VERSION#v}-all.jar"
+
+# Download with curl (or use wget)
+curl --fail --location --remote-name \
+  "https://github.com/aleon1220/utilities-automation-toolbox/releases/download/${LATEST_VERSION}/${UTIL_JAR_NAME}"
+
+# Smoke test
+java -jar "$UTIL_JAR_NAME" --version
+java -jar "$UTIL_JAR_NAME" --today --dry-run
+java -jar "$UTIL_JAR_NAME" --this-week --dry-run
 ```
 
-* Fetch the latest release version tag from GitHub API
+---
+
+## 🧪 Local Development & Testing
 
 ```bash
-LATEST_VERSION=$(curl -s https://api.github.com/repos/aleon1220/utilities-automation-toolbox/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+# Verify Kotlin Gradle formatting
+./gradlew spotlessCheck
 
-UTIL_JAR_NAME="lib-${LATEST_VERSION#v}-all.jar"
+# Run unit tests + JaCoCo coverage report & verification (>= 80% on WorkLogConfig)
+./gradlew :java-utilities:worklog-cli:test :java-utilities:worklog-cli:jacocoTestReport :java-utilities:worklog-cli:jacocoTestCoverageVerification
+
+# Run a single test class or method
+./gradlew :java-utilities:worklog-cli:test --tests "org.utils.WorkLogConfigTest" --info
+
+# Run CLI directly via Gradle
+./gradlew :java-utilities:worklog-cli:run --args="--help"
+./gradlew :java-utilities:worklog-cli:run --args="--today --dry-run"
+./gradlew :java-utilities:worklog-cli:run --args="--start $(date +%F) --dry-run"
 ```
 
-* Download the latest release JAR
+---
 
-```bash
-wget --verbose "https://github.com/aleon1220/utilities-automation-toolbox/releases/download/${LATEST_VERSION}/${UTIL_JAR_NAME}"
-```
+## ⚙️ CI/CD with GitHub Actions
 
-* use `curl` instead of `wget`
+The [`ci-cd worklog-cli`](../.github/workflows/ci-cd-worklog-cli.yml) workflow uses the [`worklog-cli-build-test`](../.github/actions/worklog-cli-build-test/action.yml) composite action to:
 
-```bash
-curl --verbose --location --remote-name "https://github.com/aleon1220/utilities-automation-toolbox/releases/download/${LATEST_VERSION}/${UTIL_JAR_NAME}"
-```
-
-* Smoke test the execution
-
-```bash
-java -jar "$UTIL_JAR_NAME" --this-week --dryrun
-```
-
-### 🧪 local Development Build Test & Run
-
-#### Build stage
-
-perform the steps locally for development purposes from the project directory. I used WSL ubuntu 24 running from an enterprise windows11.
-
-* run a clean Build
-
-  ```bash
-  ./gradlew clean build 2>&1
-  ```
-
-* List Build Output
-
-  ```bash
-  ls -lh java-utilities/lib/build
-  ```
-
-* Smoke test by running Help Command
-
-  ```bash
-  ./gradlew run --args="--help"
-  ```
-
-### Testing Suite
-
-#### Test stage
-
-The testing suite focuses on verifying the core logic of the utilities without side effects (using dry runs)
-
-#### run the test suite
-
-  ```bash
-  ./gradlew test jacocoTestReport jacocoTestCoverageVerification
-  ```
-
-#### run the test suite only for java-utilities sub-project
-
-  ```bash
-  ./gradlew :java-utilities:lib:test :java-utilities:lib:jacocoTestReport :java-utilities:lib:jacocoTestCoverageVerification
-  ```
-
-#### Smoke Test a single test
-
-The smoke test validates the CLI configuration and basic execution flow:
-
-  ```bash
-  ./gradlew test --tests "org.utils.WorkLogConfigTest" --info | grep "testDryRun"
-  ```
-
-#### Execution stage
-
-* set start date from today and end date
-
-  ```bash
-  START_DATE="$(date +%F)"
-  END_DATE="2026-06-25"
-  ```
-
-* use today and tomorrow bash style
-
-  ```bash
-  START_DATE="$(date +%F)"
-  END_DATE="$(date --date="tomorrow" +%F)"
-  ```
-
-* Run With Dry Run (Mock Execution)
-
-  ```bash
-  ./gradlew run --args="--start $START_DATE --end $END_DATE --dryrun"
-  ```
-
-* Run with flags long format and short format
-
-  ```bash
-  ./gradlew run --args="-s 2026-05-20 --end=2026-05-23"
-  ```
-
-***
-
-## ⚙️ CI with GitHub Actions
-
-The project includes a CI pipeline to ensure code quality and functionality. The workflow is designed to validate changes through automated testing.
-
-The CI pipeline typically performs the following steps:
-
-1. **Checkout Code**: Pulls the latest version of the repository.
-2. **Setup Java**: Configures the environment with JDK 25.
-3. **Build**: Compiles the code and generates the Fat JAR.
-4. **Test**: Runs the unit tests and reports results.
+1. **Checkout & Setup**: Checks out full history (for Axion SemVer) and configures JDK 25 + Gradle.
+2. **Lint & Test**: Runs `spotlessCheck`, unit tests, and JaCoCo coverage verification (≥ 80% on `WorkLogConfig`).
+3. **Package Fat JAR**: Builds `worklog-cli-<version>-all.jar` via `shadowJar`.
+4. **Smoke Test**: Executes `--version`, `--help`, `--today --dry-run`, and `--this-week --dry-run` against the packaged Fat JAR.
+5. **Release**: On `v*.*.*` tags, verifies the tag matches the calculated version and uploads `worklog-cli-<version>-all.jar` to GitHub Releases.

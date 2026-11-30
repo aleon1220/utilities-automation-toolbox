@@ -13,10 +13,8 @@ plugins {
 
 rootProject.name = "utilities-automation-toolbox"
 
-// Include the Java utilities (specifically the 'lib' sub-folder you have)
-include("java-utilities:lib")
-
-// project(":appJavaUtils").projectDir = file("lib")
+// Include the Java utilities CLI subproject
+include("java-utilities:worklog-cli")
 
 // Include your other polyglot folders
 include("powershell-utilities")

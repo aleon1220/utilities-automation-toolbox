@@ -28,4 +28,6 @@ jobs:
     steps:
     # Runs a single command using the runners shell
     - name: Send greeting
-      run: printf "Hello, ${{ inputs.name }} /n"
+      env:
+        INPUT_NAME: ${{ inputs.name }}
+      run: printf "Hello, %s\n" "$INPUT_NAME"
