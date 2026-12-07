@@ -22,26 +22,24 @@ public class WorkLogDisplay {
     static LocalDate endOfMonth = LocalDate.now()
             .withDayOfMonth(LocalDate.now().getMonth().length(LocalDate.now().isLeapYear()));
 
-    static final Map<LocalDate, String> nzHolidays2025 = Map.of(
-            LocalDate.of(2025, 1, 1), "New Year's Day",
-            LocalDate.of(2025, 1, 2), "Day after New Year's Day",
-            LocalDate.of(2025, 2, 6), "Waitangi Day",
-            LocalDate.of(2025, 4, 21), "Easter Monday",
-            LocalDate.of(2025, 4, 25), "ANZAC Day",
-            LocalDate.of(2025, 6, 2), "King's Birthday",
-            LocalDate.of(2025, 6, 20), "Matariki",
-            LocalDate.of(2025, 10, 27), "Labour Day",
-            LocalDate.of(2025, 12, 25), "Christmas Day",
-            LocalDate.of(2025, 12, 26), "Boxing Day");
-
     public static void printHolidays() {
-        Map<LocalDate, String> holidayMap = nzHolidays2025;
+        printHolidays(LocalDate.now().getYear(), Holidays.Region.NZ);
+    }
+
+    /**
+     * Prints a formatted table of public holidays for the given year and region.
+     *
+     * @param year calendar year
+     * @param region holiday region
+     */
+    public static void printHolidays(int year, Holidays.Region region) {
+        Map<LocalDate, String> holidayMap = Holidays.getHolidays(year, region);
         // Use TreeMap to sort by date automatically
         var sortedHolidays = new TreeMap<>(holidayMap);
         var formatter = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy");
 
         System.out.println("==============================================");
-        System.out.println("     NEW ZEALAND PUBLIC HOLIDAYS 2026         ");
+        System.out.printf("     %s PUBLIC HOLIDAYS %d%n", region.getDisplayName().toUpperCase(Locale.ROOT), year);
         System.out.println("==============================================");
         System.out.printf("%-20s | %-20s%n", "DATE", "HOLIDAY NAME");
         System.out.println("----------------------------------------------");
@@ -50,7 +48,7 @@ public class WorkLogDisplay {
             System.out.printf("%-20s | %-20s%n", date.format(formatter), name);
         });
 
-        System.out.println("Total: " + sortedHolidays.size() + " National Holidays");
+        System.out.println("Total: " + sortedHolidays.size() + " Public Holidays");
         System.out.printf("----------------------------------------------%n");
     }
 
@@ -87,9 +85,11 @@ public class WorkLogDisplay {
     }
 
     public static void printDataStructures() {
-        System.out.println("======= Print details using using Java 25!");
-        System.out.println("======= Map Class Type " + nzHolidays2025.getClass());
-        System.out.println("======= NZ Holidays 2025 - Contents");
-        System.out.println(nzHolidays2025);
+        int currentYear = LocalDate.now().getYear();
+        Map<LocalDate, String> nzHolidays = Holidays.getNZHolidays(currentYear);
+        System.out.println("======= Print details using Java 25!");
+        System.out.println("======= Map Class Type " + nzHolidays.getClass());
+        System.out.println("======= NZ Holidays " + currentYear + " - Contents");
+        System.out.println(nzHolidays);
     }
 } // end of Class

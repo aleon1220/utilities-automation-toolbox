@@ -12,8 +12,8 @@ The CLI module consists of four components under `src/main/java/org/utils`:
 
 - **`WorkLogConfig.java`**: Core Picocli CLI command and markdown file generator. Implements `Callable<Integer>` (returning standard CLI exit codes) with a backward-compatible `run()` method and a `Clock`-injectable `today()` helper for deterministic testing.
 - **`WorkLogLogger.java`**: Lightweight structured console logger with ordered severity/verbosity levels (`ERROR`, `WARN`, `INFO`, `DEBUG`), routing `ERROR` messages to `stderr` and `WARN`/`INFO`/`DEBUG` messages to `stdout`.
-- **`Holidays.java`**: Reference dataset for New Zealand public holidays (`NZ_HOLIDAYS_2026`), exposing `isNZHoliday(LocalDate)` and `getNZHolidayName(LocalDate)`.
-- **`WorkLogDisplay.java`**: Diagnostic display utility for rendering formatted holiday schedules, counting days remaining until the end of the month, and calculating ISO/NZ week numbers using `WeekFields`.
+- **`Holidays.java`**: Dynamic, multi-year, multi-region public holiday engine. Computes movable holidays (Easter/Good Friday/Easter Monday, nth-weekday and nearest-Monday rules, statutory Mondayisation/Tuesdayisation, US federal Friday/Monday observance, UK substitute bank holidays), official NZ Matariki dates (2022–2052), NZ regional anniversary days, and caches results per `(year, Region)`.
+- **`WorkLogDisplay.java`**: Diagnostic display utility for rendering formatted holiday schedules (for any year and `Holidays.Region`), counting days remaining until the end of the month, and calculating ISO/NZ week numbers using `WeekFields`.
 
 ---
 
@@ -32,11 +32,22 @@ The CLI module consists of four components under `src/main/java/org/utils`:
 | `-a` | `--append` | `FILE` | Target markdown file path to append content to | `Optional<String>` |
 | `-c` | `--content` | `TEXT` | Markdown content to append (requires `--append`) | `Optional<String>` |
 | `-o` | `--out` | `DIR` | Target output directory | `/mnt/c/workspace/TESTS` |
+| `-r` | `--region` | `REGION` | Holiday region (`NZ`, `NZ-AKL`, `NZ-WLG`, `NZ-CHC`, `NZ-OTA`, `NZ-STL`, `NZ-TKI`, `NZ-HKB`, `NZ-MBH`, `NZ-NSN`, `NZ-WTC`, `NZ-STC`, `AU`, `US`, `UK`, `NONE`) | `NZ` |
 | `-d` | `--dry-run`, `--dryrun` | — | Preview actions without creating or modifying files | `boolean` |
 | `-v` | `--verbose` | — | Enable verbose logging (detailed `DEBUG` diagnostic output) | `boolean` |
 | `-q` | `--quiet` | — | Suppress informational and warning output; only show errors | `boolean` |
 | `-h` | `--help` | — | Show help message and exit | `boolean` |
 | `-V` | `--version` | — | Show version from JAR manifest (`Implementation-Version`) and exit | `boolean` |
+
+### Dynamic Multi-Year & Multi-Region Holidays (`Holidays`)
+
+- **Any Gregorian Year**: Movable holidays (Good Friday, Easter Monday, King's Birthday, Labour Day, Memorial Day, Thanksgiving, UK Bank Holidays, etc.) and statutory weekend observances (NZ Mondayisation/Tuesdayisation, US Friday/Monday observance, UK substitute days) are computed dynamically per year—including ranges spanning year boundaries (e.g., Dec 2026 → Jan 2027).
+- **Matariki (NZ)**: Uses the official gazetted Schedule 1 dates (2022–2052) from the Te Kāhui o Matariki Public Holiday Act 2022.
+- **Supported `--region` Codes** (case-insensitive; also accepts common aliases like `auckland`, `wellington`, `australia`, `usa`, `gb`):
+  - `NZ` *(default)*: New Zealand national public holidays.
+  - `NZ-AKL`, `NZ-WLG`, `NZ-CHC`, `NZ-OTA`, `NZ-STL`, `NZ-TKI`, `NZ-HKB`, `NZ-MBH`, `NZ-NSN`, `NZ-WTC`, `NZ-STC`: NZ national holidays plus the corresponding provincial anniversary day.
+  - `AU`, `US`, `UK`: Australia national, United States federal, and UK (England & Wales) bank holidays.
+  - `NONE`: Disables public holiday skipping (only skips weekends).
 
 ### Structured Logging Levels (`WorkLogLogger`)
 
@@ -65,9 +76,9 @@ When executed via Picocli (`new CommandLine(new WorkLogConfig()).execute(args)`)
    - `--start` alone: Defaults `endDate = startDate` to generate a single day.
    - `--end` alone: Returns usage error (`--end requires --start`).
 4. **Validation & Single-Write Generation**:
-   - Validates `endDate >= startDate` and span ≤ 30 days via `isValidDateRange` / `performDateValidation`, and validates non-blank `--out`.
+   - Validates `endDate >= startDate` and span ≤ 30 days via `isValidDateRange` / `performDateValidation`, validates non-blank `--out`, and resolves `--region` via `Holidays.Region.parse`.
    - Loads `templates/worklog-day.md` once per run (skipped in dry-run mode).
-   - Iterates each date in range, skipping weekends (`isWeekend`) and NZ public holidays (`Holidays.isNZHoliday`), warning when overwriting an existing file, appending `textFridayTemplate` in-memory on Fridays, and writing each file in a single UTF-8 `Files.writeString` call directly under `<out>/` followed by a structured summary with generated and skipped counts.
+   - Iterates each date in range, skipping weekends (`isWeekend`) and public holidays for the resolved region (`Holidays.isHoliday`), warning when overwriting an existing file, appending `textFridayTemplate` in-memory on Fridays, and writing each file in a single UTF-8 `Files.writeString` call directly under `<out>/` followed by a structured summary with generated and skipped counts.
 
 ---
 
@@ -88,7 +99,7 @@ java-utilities/worklog-cli/build/docs/javadoc/index.html
 
 ### Unit Test Suite & Coverage
 
-Automated JUnit 5 + AssertJ tests live in `src/test/java/org/utils/WorkLogConfigTest.java` and `src/test/java/org/utils/WorkLogLoggerTest.java`, with JaCoCo enforcing ≥ 80% coverage on `org.utils.WorkLogConfig`:
+Automated JUnit 5 + AssertJ tests live in `src/test/java/org/utils/WorkLogConfigTest.java`, `src/test/java/org/utils/WorkLogLoggerTest.java`, and `src/test/java/org/utils/HolidaysTest.java`, with JaCoCo enforcing ≥ 80% coverage on `org.utils.WorkLogConfig`:
 
 ```bash
 ./gradlew :java-utilities:worklog-cli:test
@@ -101,11 +112,11 @@ Automated JUnit 5 + AssertJ tests live in `src/test/java/org/utils/WorkLogConfig
 ./gradlew :java-utilities:worklog-cli:run --args="--help"
 ./gradlew :java-utilities:worklog-cli:run --args="--version"
 
-# Dry-run for today (default, verbose, and quiet), a single date, and the current work week
+# Dry-run for today (default, verbose, and quiet), regional holiday sets, and the current work week
 ./gradlew :java-utilities:worklog-cli:run --args="--today --dry-run"
 ./gradlew :java-utilities:worklog-cli:run --args="--today --dry-run --verbose"
 ./gradlew :java-utilities:worklog-cli:run --args="--today --dry-run --quiet"
-./gradlew :java-utilities:worklog-cli:run --args="-s 2026-03-10 --dry-run"
+./gradlew :java-utilities:worklog-cli:run --args="-s 2027-01-25 -e 2027-01-29 --region NZ-WLG --dry-run"
 ./gradlew :java-utilities:worklog-cli:run --args="--this-week --dry-run"
 
 # Dry-run append operation
@@ -117,7 +128,7 @@ Automated JUnit 5 + AssertJ tests live in `src/test/java/org/utils/WorkLogConfig
 ## Future Work
 
 - [x] **Enhanced Logging**: Add structured logging levels (`--verbose` / `--quiet`) alongside output summaries.
-- [ ] **Dynamic & Multi-Year Holiday Support**: Expand `Holidays.java` to dynamically calculate movable holidays or support multi-year / multi-region holiday sets.
+- [x] **Dynamic & Multi-Year Holiday Support**: Expand `Holidays.java` to dynamically calculate movable holidays or support multi-year / multi-region holiday sets.
 - [ ] **Customizable Templates**: Allow specifying external template files via CLI option instead of relying solely on built-in classpath resources.
 - [ ] **Configurable Work Schedules**: Support custom work-week definitions (e.g. 4-day work weeks or custom weekend days).
 - [ ] **Javadoc Cleanup**: Add Javadoc comments to resolve remaining public API Javadoc warnings.

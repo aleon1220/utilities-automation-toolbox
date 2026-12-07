@@ -80,5 +80,6 @@ runs:
         java -jar "$JAR_PATH" --today --dry-run
         java -jar "$JAR_PATH" --today --dry-run --verbose
         java -jar "$JAR_PATH" --today --dry-run --quiet
+        java -jar "$JAR_PATH" --start 2027-01-25 --end 2027-01-29 --region NZ-WLG --dry-run
         java -jar "$JAR_PATH" --this-week --dry-run
         echo "================= Fat JAR smoke test passed =================="

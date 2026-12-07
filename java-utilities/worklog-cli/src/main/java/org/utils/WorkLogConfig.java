@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 
+import org.utils.Holidays.Region;
 import org.utils.WorkLogLogger.LogLevel;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -24,7 +25,7 @@ import picocli.CommandLine.Option;
 @Command(
         name = "worklog-cli",
         versionProvider = WorkLogConfig.ManifestVersionProvider.class,
-        description = "%nGenerate daily markdown worklogs (skipping weekends and NZ public holidays) or append timestamped notes.%n",
+        description = "%nGenerate daily markdown worklogs (skipping weekends and public holidays) or append timestamped notes.%n",
         footer = {
                 "%nExamples:",
                 "  Generate today's worklog:",
@@ -37,6 +38,8 @@ import picocli.CommandLine.Option;
                 "    worklog-cli --start 2026-03-10",
                 "  Generate a custom date range (max 30 days):",
                 "    worklog-cli --start 2026-03-01 --end 2026-03-31",
+                "  Generate worklogs with a regional or international holiday calendar:",
+                "    worklog-cli --start 2027-01-25 --end 2027-01-29 --region NZ-WLG",
                 "  Preview without writing files:",
                 "    worklog-cli --today --dry-run",
                 "  Preview with verbose diagnostic logging:",
@@ -74,6 +77,10 @@ public class WorkLogConfig implements Callable<Integer> {
             description = "Target output directory (default: ${DEFAULT-VALUE})")
     String baseOutputDir = "/mnt/c/workspace/TESTS";
 
+    @Option(names = { "-r", "--region" }, paramLabel = "REGION", defaultValue = "NZ",
+            description = "Holiday region (NZ, NZ-AKL, NZ-WLG, NZ-CHC, NZ-OTA, NZ-STL, NZ-TKI, NZ-HKB, NZ-MBH, NZ-NSN, NZ-WTC, NZ-STC, AU, US, UK, NONE; default: ${DEFAULT-VALUE})")
+    String holidayRegion = "NZ";
+
     @Option(names = { "-d", "--dry-run", "--dryrun" },
             description = "Preview actions without creating or modifying files")
     boolean dryrun;
@@ -98,6 +105,10 @@ public class WorkLogConfig implements Callable<Integer> {
 
     LocalDate today() {
         return LocalDate.now(clock);
+    }
+
+    Region resolveHolidayRegion() {
+        return Region.parse(holidayRegion);
     }
 
     LogLevel resolveLogLevel() {
@@ -170,6 +181,7 @@ public class WorkLogConfig implements Callable<Integer> {
         }
 
         try {
+            Region region = resolveHolidayRegion();
             if (dryrun) {
                 logger.info("🧪 DRY RUN MODE ENABLED");
             }
@@ -198,12 +210,12 @@ public class WorkLogConfig implements Callable<Integer> {
                     continue;
                 }
 
-                if (isNZHoliday(date)) {
+                if (isHoliday(date, region)) {
                     skippedHolidays++;
-                    String holidayName = Holidays.getNZHolidayName(date);
-                    logger.debugf("Evaluating date %s (%s): skipped (NZ holiday: %s)", date, date.getDayOfWeek(),
-                            holidayName);
-                    logger.info("Skipping new Zealand Holiday " + holidayName);
+                    String holidayName = Holidays.getHolidayName(date, region);
+                    logger.debugf("Evaluating date %s (%s): skipped (%s holiday: %s)",
+                            date, date.getDayOfWeek(), region.getCode(), holidayName);
+                    logger.infof("Skipping %s holiday: %s", region.getDisplayName(), holidayName);
                     continue;
                 }
 
@@ -346,6 +358,10 @@ public class WorkLogConfig implements Callable<Integer> {
         return Holidays.isNZHoliday(date);
     }
 
+    static boolean isHoliday(LocalDate date, Region region) {
+        return Holidays.isHoliday(date, region);
+    }
+
     static boolean isWeekend(LocalDate date) {
         return switch (date.getDayOfWeek()) {
             case SATURDAY, SUNDAY -> true;
@@ -419,9 +435,16 @@ public class WorkLogConfig implements Callable<Integer> {
             return usageError("Output directory (--out) cannot be empty.");
         }
 
+        Region region;
+        try {
+            region = resolveHolidayRegion();
+        } catch (IllegalArgumentException e) {
+            return usageError(e.getMessage());
+        }
+
         String mode = today ? "today" : (thisWeek ? "this-week" : "date-range");
-        logger.debugf("Execution config: mode=%s, start=%s, end=%s, out=%s, dryRun=%s, logLevel=%s",
-                mode, startDate.get(), endDate.get(), baseOutputDir, dryrun, logger.getLevel());
+        logger.debugf("Execution config: mode=%s, start=%s, end=%s, out=%s, region=%s, dryRun=%s, logLevel=%s",
+                mode, startDate.get(), endDate.get(), baseOutputDir, region.getCode(), dryrun, logger.getLevel());
 
         createMarkdownFiles(startDate.get());
         return CommandLine.ExitCode.OK;

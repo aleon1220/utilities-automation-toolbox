@@ -22,6 +22,7 @@ The primary utility is **`worklog-cli`**, a Picocli-based markdown generator tha
 | `-a`, `--append` | `FILE` | Target markdown file path to append content to |
 | `-c`, `--content` | `TEXT` | Markdown content to append (requires `--append`) |
 | `-o`, `--out` | `DIR` | Target output directory (default: `/mnt/c/workspace/TESTS`) |
+| `-r`, `--region` | `REGION` | Holiday region: `NZ`, `NZ-AKL`, `NZ-WLG`, `NZ-CHC`, `NZ-OTA`, `NZ-STL`, `NZ-TKI`, `NZ-HKB`, `NZ-MBH`, `NZ-NSN`, `NZ-WTC`, `NZ-STC`, `AU`, `US`, `UK`, `NONE` (default: `NZ`) |
 | `-d`, `--dry-run`, `--dryrun` | — | Preview actions without creating or modifying files |
 | `-v`, `--verbose` | — | Enable verbose logging (detailed `DEBUG` diagnostic output) |
 | `-q`, `--quiet` | — | Suppress informational and warning output; only show errors |
@@ -49,8 +50,8 @@ java -jar worklog-cli-0.4.2-all.jar --this-week
 # Generate a single specific day (--end defaults to --start)
 java -jar worklog-cli-0.4.2-all.jar -s 2026-03-10
 
-# Generate a date range into a custom directory
-java -jar worklog-cli-0.4.2-all.jar -s 2026-05-20 -e 2026-05-23 -o ./worklogs
+# Generate a date range using a regional or international holiday calendar
+java -jar worklog-cli-0.4.2-all.jar -s 2027-01-25 -e 2027-01-29 --region NZ-WLG -o ./worklogs
 
 # Append a timestamped note to an existing markdown file
 java -jar worklog-cli-0.4.2-all.jar -a ./notes.md -c "Completed ticket PROJ-123"
@@ -60,7 +61,7 @@ java -jar worklog-cli-0.4.2-all.jar -a ./notes.md -c "Completed ticket PROJ-123"
 
 - Inserts the formatted date header (`# yyyy-MM-dd-EEEE`) and daily markdown template (`templates/worklog-day.md`).
 - Appends the **End of week Reflection** section automatically on **Fridays**.
-- Skips **weekends** (Saturday & Sunday) and **New Zealand Public Holidays** (2026 schedule) and reports skipped counts in the output summary.
+- Skips **weekends** (Saturday & Sunday) and **dynamically calculated multi-year public holidays** (default `NZ`, plus NZ regional anniversary days, `AU`, `US`, `UK`, or `NONE` via `--region`) and reports skipped counts in the output summary.
 - Emits structured log levels (`[DEBUG]`, `[INFO]`, `[WARN]`, `[ERROR]`): default is `INFO`, `--verbose` (`-v`) enables `DEBUG` diagnostics and exception stack traces, and `--quiet` (`-q`) suppresses non-error output (`ERROR` only).
 - Validates mutually exclusive modes (`--today`, `--this-week`, `--start`/`--end`, and `--append`/`--content` cannot be combined, nor can `--verbose` and `--quiet`).
 - **Exit codes**: `0` on success, `2` on invalid or conflicting CLI options/date ranges.

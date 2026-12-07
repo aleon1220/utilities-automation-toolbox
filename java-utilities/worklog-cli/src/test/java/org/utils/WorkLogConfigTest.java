@@ -412,7 +412,7 @@ class WorkLogConfigTest {
 
         String output = captureStdout(config::run);
 
-        assertThat(output).contains("Skipping new Zealand Holiday Waitangi Day");
+        assertThat(output).contains("Skipping New Zealand holiday: Waitangi Day");
         assertThat(output).contains("Summary: 0 file(s) generated in");
         assertThat(Files.exists(tempDir.resolve("2026-02-06-Friday.md"))).isFalse();
         assertThat(Files.exists(tempDir.resolve("2026-02-06"))).isFalse();
@@ -753,6 +753,80 @@ class WorkLogConfigTest {
         String content = Files.readString(file);
         assertThat(content).contains("Verbose note");
         assertThat(content).contains("Quiet note");
+    }
+
+    @Test
+    void testCrossYearRangeSkipsHolidaysAcross2026And2027(@TempDir Path tempDir) {
+        // 2026-12-24 (Thu) through 2027-01-05 (Tue):
+        // Weekends: Dec 26 (Sat), Dec 27 (Sun), Jan 2 (Sat), Jan 3 (Sun) -> 4 weekends
+        // NZ Holidays on weekdays: Dec 25 (Christmas), Dec 28 (Boxing Day Observed),
+        // Jan 1 (New Year's Day), Jan 4 (Day after New Year's Day Observed) -> 4 holidays
+        // Generated weekdays: Dec 24, Dec 29, Dec 30, Dec 31, Jan 5 -> 5 files
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-12-24", "--end", "2027-01-05", "--out", tempDir.toString());
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(output).contains("Skipping New Zealand holiday: Christmas Day");
+        assertThat(output).contains("Skipping New Zealand holiday: Boxing Day (Observed)");
+        assertThat(output).contains("Skipping New Zealand holiday: New Year's Day");
+        assertThat(output).contains("Skipping New Zealand holiday: Day after New Year's Day (Observed)");
+        assertThat(output).contains("Summary: 5 file(s) generated in " + tempDir
+                + " (skipped: 4 weekend(s), 4 holiday(s))");
+
+        assertThat(Files.exists(tempDir.resolve("2026-12-24-Thursday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-12-28-Monday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2027-01-01-Friday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2027-01-04-Monday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2027-01-05-Tuesday.md"))).isTrue();
+    }
+
+    @Test
+    void testRegionalAndInternationalHolidayRegionsViaCli(@TempDir Path tempDir) {
+        // Auckland Anniversary 2026 is Mon 2026-01-26
+        Path aklDir = tempDir.resolve("akl");
+        String aklOut = captureStdout(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-01-26", "--out", aklDir.toString(), "--region", "NZ-AKL", "-v");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(aklOut).contains("region=NZ-AKL");
+        assertThat(aklOut).contains("Skipping New Zealand (Auckland) holiday: Auckland Anniversary Day");
+        assertThat(Files.exists(aklDir.resolve("2026-01-26-Monday.md"))).isFalse();
+
+        // US region skips 2026-07-03 (Independence Day Observed) but NOT Waitangi Day (2026-02-06)
+        Path usDir = tempDir.resolve("us");
+        String usOut = captureStdout(() -> {
+            int code1 = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-07-03", "--out", usDir.toString(), "-r", "US");
+            assertThat(code1).isEqualTo(CommandLine.ExitCode.OK);
+            int code2 = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-02-06", "--out", usDir.toString(), "-r", "US");
+            assertThat(code2).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(usOut).contains("Skipping United States holiday: Independence Day (Observed)");
+        assertThat(Files.exists(usDir.resolve("2026-07-03-Friday.md"))).isFalse();
+        assertThat(Files.exists(usDir.resolve("2026-02-06-Friday.md"))).isTrue();
+
+        // NONE disables holiday skipping (even on Christmas Day)
+        Path noneDir = tempDir.resolve("none");
+        int noneCode = new CommandLine(new WorkLogConfig())
+                .execute("--start", "2026-12-25", "--out", noneDir.toString(), "--region", "NONE");
+        assertThat(noneCode).isEqualTo(CommandLine.ExitCode.OK);
+        assertThat(Files.exists(noneDir.resolve("2026-12-25-Friday.md"))).isTrue();
+    }
+
+    @Test
+    void testUnknownRegionReturnsUsageExitCode(@TempDir Path tempDir) {
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-10", "--out", tempDir.toString(), "--region", "ATLANTIS");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+
+        assertThat(output).contains("[ERROR] Unknown holiday region 'ATLANTIS'");
+        assertThat(output).contains("Supported regions:");
     }
 
     private static Clock fixedClock(LocalDate date) {
