@@ -28,6 +28,8 @@ import picocli.CommandLine.Option;
                 "%nExamples:",
                 "  Generate today's worklog:",
                 "    worklog-cli --today",
+                "  Generate today's worklog directly into a target directory:",
+                "    worklog-cli --today --out /path/to/worklogs",
                 "  Generate worklogs for the current work week (Mon-Fri):",
                 "    worklog-cli --this-week",
                 "  Generate a single specific day:",
@@ -64,7 +66,7 @@ public class WorkLogConfig implements Callable<Integer> {
     Optional<String> appendContent = Optional.empty();
 
     @Option(names = { "-o", "--out" }, paramLabel = "DIR", defaultValue = "/mnt/c/workspace/TESTS",
-            description = "Base output directory (default: ${DEFAULT-VALUE})")
+            description = "Target output directory (default: ${DEFAULT-VALUE})")
     String baseOutputDir = "/mnt/c/workspace/TESTS";
 
     @Option(names = { "-d", "--dry-run", "--dryrun" },
@@ -332,6 +334,10 @@ public class WorkLogConfig implements Callable<Integer> {
             return CommandLine.ExitCode.USAGE;
         }
 
+        if (baseOutputDir == null || baseOutputDir.isBlank()) {
+            return usageError("Output directory (--out) cannot be empty.");
+        }
+
         createMarkdownFiles(startDate.get());
         return CommandLine.ExitCode.OK;
     }
@@ -352,8 +358,10 @@ public class WorkLogConfig implements Callable<Integer> {
     }
 
     private Path resolveOutputDirectory() {
-        String currentDate = today().format(DateTimeFormatter.ISO_DATE);
-        Path dir = Path.of(baseOutputDir, currentDate);
+        if (baseOutputDir == null || baseOutputDir.isBlank()) {
+            throw new IllegalArgumentException("Output directory cannot be null or blank");
+        }
+        Path dir = Path.of(baseOutputDir);
 
         if (dryrun) {
             System.out.println("======= 🛠️ [DRY RUN] Would ensure output directory exists: " + dir);

@@ -123,15 +123,13 @@ class WorkLogConfigTest {
         config.createMarkdownFiles();
 
         String todayStr = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
-        Path outputDir = tempDir.resolve(todayStr);
-
-        assertThat(Files.exists(outputDir)).isTrue();
+        assertThat(Files.exists(tempDir.resolve(todayStr))).isFalse();
 
         String thursName = "2026-03-05-Thursday.md";
         String friName = "2026-03-06-Friday.md";
 
-        Path thursFile = outputDir.resolve(thursName);
-        Path friFile = outputDir.resolve(friName);
+        Path thursFile = tempDir.resolve(thursName);
+        Path friFile = tempDir.resolve(friName);
 
         assertThat(Files.exists(thursFile)).isTrue();
         assertThat(Files.exists(friFile)).isTrue();
@@ -165,9 +163,9 @@ class WorkLogConfigTest {
 
         String output = outputStream.toString(StandardCharsets.UTF_8);
 
-        assertThat(output).contains("Output directory:");
-        assertThat(output).contains("Target output directory:");
-        assertThat(output).contains("Summary: 2 file(s) generated in");
+        assertThat(output).contains("Output directory: " + tempDir);
+        assertThat(output).contains("Target output directory: " + tempDir);
+        assertThat(output).contains("Summary: 2 file(s) generated in " + tempDir);
         assertThat(output).contains("Generated file:");
         assertThat(output).contains("2026-03-05-Thursday.md");
         assertThat(output).contains("2026-03-06-Friday.md");
@@ -358,9 +356,9 @@ class WorkLogConfigTest {
 
         config.run();
 
-        Path outputDir = tempDir.resolve("2026-03-05");
-        Path expectedFile = outputDir.resolve("2026-03-05-Thursday.md");
+        Path expectedFile = tempDir.resolve("2026-03-05-Thursday.md");
         assertThat(Files.exists(expectedFile)).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-05"))).isFalse();
 
         String content = Files.readString(expectedFile);
         assertThat(content).contains("2026-03-05-Thursday");
@@ -377,8 +375,9 @@ class WorkLogConfigTest {
 
         config.run();
 
-        Path expectedFile = tempDir.resolve("2026-03-06").resolve("2026-03-06-Friday.md");
+        Path expectedFile = tempDir.resolve("2026-03-06-Friday.md");
         assertThat(Files.exists(expectedFile)).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-06"))).isFalse();
 
         String content = Files.readString(expectedFile);
         assertThat(content).contains("2026-03-06-Friday");
@@ -397,7 +396,8 @@ class WorkLogConfigTest {
 
         assertThat(output).contains("Skipping Weekend for 2026-03-07-Saturday");
         assertThat(output).contains("Summary: 0 file(s) generated in");
-        assertThat(Files.exists(tempDir.resolve("2026-03-07").resolve("2026-03-07-Saturday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2026-03-07-Saturday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2026-03-07"))).isFalse();
     }
 
     @Test
@@ -412,23 +412,26 @@ class WorkLogConfigTest {
 
         assertThat(output).contains("Skipping new Zealand Holiday Waitangi Day");
         assertThat(output).contains("Summary: 0 file(s) generated in");
-        assertThat(Files.exists(tempDir.resolve("2026-02-06").resolve("2026-02-06-Friday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2026-02-06-Friday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2026-02-06"))).isFalse();
     }
 
     @Test
     void testTodayDryRun(@TempDir Path tempDir) {
         LocalDate thursday = LocalDate.of(2026, 3, 5);
+        Path targetDir = tempDir.resolve("12-December");
         WorkLogConfig config = new WorkLogConfig();
         config.clock = fixedClock(thursday);
         config.today = true;
         config.dryrun = true;
-        config.baseOutputDir = tempDir.toString();
+        config.baseOutputDir = targetDir.toString();
 
         String output = captureStdout(config::run);
 
-        assertThat(output).contains("[DRY RUN] Would create file 2026-03-05-Thursday.md");
-        assertThat(output).contains("[DRY RUN] Summary: 1 file(s) would be generated in");
-        assertThat(Files.exists(tempDir.resolve("2026-03-05"))).isFalse();
+        assertThat(output).contains("[DRY RUN] Would create file 2026-03-05-Thursday.md at path "
+                + targetDir.resolve("2026-03-05-Thursday.md"));
+        assertThat(output).contains("[DRY RUN] Summary: 1 file(s) would be generated in " + targetDir);
+        assertThat(Files.exists(targetDir)).isFalse();
     }
 
     @Test
@@ -476,8 +479,9 @@ class WorkLogConfigTest {
                 .execute("--start", "2026-03-10", "--out", tempDir.toString());
 
         assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
-        Path expectedFile = tempDir.resolve("2026-03-10").resolve("2026-03-10-Tuesday.md");
+        Path expectedFile = tempDir.resolve("2026-03-10-Tuesday.md");
         assertThat(Files.exists(expectedFile)).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-10"))).isFalse();
         assertThat(Files.readString(expectedFile)).contains("2026-03-10-Tuesday");
     }
 
@@ -497,18 +501,20 @@ class WorkLogConfigTest {
     @Test
     void testDryRunAndLegacyDryrunAliasesBothWork(@TempDir Path tempDir) {
         LocalDate wednesday = LocalDate.of(2026, 3, 4);
+        Path dashDir = tempDir.resolve("dry-run-dash");
+        Path legacyDir = tempDir.resolve("dry-run-legacy");
 
         WorkLogConfig dryRunDash = new WorkLogConfig();
         dryRunDash.clock = fixedClock(wednesday);
-        int codeDash = new CommandLine(dryRunDash).execute("--today", "--dry-run", "--out", tempDir.toString());
+        int codeDash = new CommandLine(dryRunDash).execute("--today", "--dry-run", "--out", dashDir.toString());
         assertThat(codeDash).isEqualTo(CommandLine.ExitCode.OK);
-        assertThat(Files.exists(tempDir.resolve("2026-03-04"))).isFalse();
+        assertThat(Files.exists(dashDir)).isFalse();
 
         WorkLogConfig dryRunLegacy = new WorkLogConfig();
         dryRunLegacy.clock = fixedClock(wednesday);
-        int codeLegacy = new CommandLine(dryRunLegacy).execute("--today", "--dryrun", "--out", tempDir.toString());
+        int codeLegacy = new CommandLine(dryRunLegacy).execute("--today", "--dryrun", "--out", legacyDir.toString());
         assertThat(codeLegacy).isEqualTo(CommandLine.ExitCode.OK);
-        assertThat(Files.exists(tempDir.resolve("2026-03-04"))).isFalse();
+        assertThat(Files.exists(legacyDir)).isFalse();
     }
 
     @Test
@@ -527,9 +533,40 @@ class WorkLogConfigTest {
                 .execute("--today", "--out", tempDir.toString());
 
         assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
-        Path expectedFile = tempDir.resolve("2026-03-04").resolve("2026-03-04-Wednesday.md");
+        Path expectedFile = tempDir.resolve("2026-03-04-Wednesday.md");
         assertThat(Files.exists(expectedFile)).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-04"))).isFalse();
         assertThat(Files.readString(expectedFile)).contains("2026-03-04-Wednesday");
+    }
+
+    @Test
+    void testCommandLineExecuteTodayCreatesFilesDirectlyInNestedTargetDirectory(@TempDir Path tempDir) throws IOException {
+        LocalDate monday = LocalDate.of(2026, 12, 7);
+        Path targetDir = tempDir.resolve("2026").resolve("12-December");
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(monday);
+
+        int exitCode = new CommandLine(config)
+                .execute("--today", "--out", targetDir.toString());
+
+        assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        Path expectedFile = targetDir.resolve("2026-12-07-Monday.md");
+        assertThat(Files.exists(expectedFile)).isTrue();
+        assertThat(Files.exists(targetDir.resolve("2026-12-07"))).isFalse();
+        assertThat(Files.readString(expectedFile)).contains("2026-12-07-Monday");
+    }
+
+    @Test
+    void testBlankOutputDirectoryReturnsUsageExitCode() {
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(LocalDate.of(2026, 12, 7));
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config).execute("--today", "--out", "   ");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+
+        assertThat(output).contains("Output directory (--out) cannot be empty.");
     }
 
     @Test

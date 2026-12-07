@@ -7,7 +7,7 @@ A collection of Java 25 CLI utilities in `utilities-automation-toolbox` designed
 The primary utility is **`worklog-cli`**, a Picocli-based markdown generator that creates structured daily worklog files (skipping weekends and New Zealand public holidays) or appends timestamped notes to existing markdown files.
 
 - **File Name Format**: `yyyy-MM-dd-EEEE.md` (example: `2026-03-17-Tuesday.md`)
-- **Output Directory Pattern**: `<out>/<YYYY-MM-DD>/`
+- **Output Directory**: Files are created directly in `<out>/` (created automatically if it does not exist)
 
 ---
 
@@ -21,7 +21,7 @@ The primary utility is **`worklog-cli`**, a Picocli-based markdown generator tha
 | `-e`, `--end` | `YYYY-MM-DD` | End date (inclusive; requires `--start`, max 30-day span) |
 | `-a`, `--append` | `FILE` | Target markdown file path to append content to |
 | `-c`, `--content` | `TEXT` | Markdown content to append (requires `--append`) |
-| `-o`, `--out` | `DIR` | Base output directory (default: `/mnt/c/workspace/TESTS`) |
+| `-o`, `--out` | `DIR` | Target output directory (default: `/mnt/c/workspace/TESTS`) |
 | `-d`, `--dry-run`, `--dryrun` | — | Preview actions without creating or modifying files |
 | `-h`, `--help` | — | Show help message and exit |
 | `-V`, `--version` | — | Show version information and exit |
@@ -30,22 +30,25 @@ The primary utility is **`worklog-cli`**, a Picocli-based markdown generator tha
 
 ```bash
 # Generate today's worklog
-java -jar worklog-cli-0.3.1-all.jar --today
+java -jar worklog-cli-0.4.2-all.jar --today
+
+# Generate today's worklog directly into a target directory
+java -jar worklog-cli-0.4.2-all.jar --today --out "./2026/12-December"
 
 # Preview today's worklog without writing files
-java -jar worklog-cli-0.3.1-all.jar --today --dry-run
+java -jar worklog-cli-0.4.2-all.jar --today --dry-run
 
 # Generate the current work week (Mon-Fri)
-java -jar worklog-cli-0.3.1-all.jar --this-week
+java -jar worklog-cli-0.4.2-all.jar --this-week
 
 # Generate a single specific day (--end defaults to --start)
-java -jar worklog-cli-0.3.1-all.jar -s 2026-03-10
+java -jar worklog-cli-0.4.2-all.jar -s 2026-03-10
 
 # Generate a date range into a custom directory
-java -jar worklog-cli-0.3.1-all.jar -s 2026-05-20 -e 2026-05-23 -o ./worklogs
+java -jar worklog-cli-0.4.2-all.jar -s 2026-05-20 -e 2026-05-23 -o ./worklogs
 
 # Append a timestamped note to an existing markdown file
-java -jar worklog-cli-0.3.1-all.jar -a ./notes.md -c "Completed ticket PROJ-123"
+java -jar worklog-cli-0.4.2-all.jar -a ./notes.md -c "Completed ticket PROJ-123"
 ```
 
 ### Behavior & Exit Codes

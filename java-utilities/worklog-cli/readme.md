@@ -30,7 +30,7 @@ The CLI module consists of three components under `src/main/java/org/utils`:
 | `-e` | `--end` | `YYYY-MM-DD` | End date (inclusive; requires `--start`) | `Optional<LocalDate>` |
 | `-a` | `--append` | `FILE` | Target markdown file path to append content to | `Optional<String>` |
 | `-c` | `--content` | `TEXT` | Markdown content to append (requires `--append`) | `Optional<String>` |
-| `-o` | `--out` | `DIR` | Base output directory | `/mnt/c/workspace/TESTS` |
+| `-o` | `--out` | `DIR` | Target output directory | `/mnt/c/workspace/TESTS` |
 | `-d` | `--dry-run`, `--dryrun` | — | Preview actions without creating or modifying files | `boolean` |
 | `-h` | `--help` | — | Show help message and exit | `boolean` |
 | `-V` | `--version` | — | Show version from JAR manifest (`Implementation-Version`) and exit | `boolean` |
@@ -52,7 +52,7 @@ When executed via Picocli (`new CommandLine(new WorkLogConfig()).execute(args)`)
 4. **Validation & Single-Write Generation**:
    - Validates `endDate >= startDate` and span ≤ 30 days via `isValidDateRange` / `performDateValidation`.
    - Loads `templates/worklog-day.md` once per run (skipped in dry-run mode).
-   - Iterates each date in range, skipping weekends (`isWeekend`) and NZ public holidays (`Holidays.isNZHoliday`), appending `textFridayTemplate` in-memory on Fridays before writing each file in a single UTF-8 `Files.writeString` call under `<out>/<YYYY-MM-DD>/`.
+   - Iterates each date in range, skipping weekends (`isWeekend`) and NZ public holidays (`Holidays.isNZHoliday`), appending `textFridayTemplate` in-memory on Fridays before writing each file in a single UTF-8 `Files.writeString` call directly under `<out>/`.
 
 ---
 
