@@ -10,6 +10,7 @@ shadow = "9.4.2"
 spotless = "8.6.0"
 upcoming4j = "0.0.4"
 versionUpdate_version = "0.54.0"
+jupiter = "5.12.1"
 
 [plugins]
 # https://axion-release-plugin.readthedocs.io/en/latest/
@@ -24,6 +25,8 @@ spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 upcoming4j = { id = "io.github.sttamper.upcoming4j", version.ref = "upcoming4j" }
 # https://github.com/ben-manes/gradle-versions-plugin
 versionUpdate = { id = "com.github.ben-manes.versions", version.ref = "versionUpdate_version" }
+# https://mvnrepository.com/artifact/org.junit.jupiter/junit-jupiter-engine
+junitJupiter = {id = "org.junit.jupiter:junit-jupiter-engine" , version.ref = "jupiter"}
 
 [libraries]
 assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }

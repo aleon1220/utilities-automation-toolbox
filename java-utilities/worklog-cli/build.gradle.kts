@@ -27,11 +27,9 @@ dependencies {
 testing {
   suites {
     // Configure the built-in test suite
-    val test by
-      getting(JvmTestSuite::class) {
-        // Use JUnit Jupiter test framework
-        useJUnitJupiter("5.12.1")
-      }
+    named<JvmTestSuite>("test") {
+            useJUnitJupiter(libs.versions.jupiter)
+        }
   }
 }
 
