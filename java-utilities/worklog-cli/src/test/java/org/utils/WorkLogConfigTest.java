@@ -3,6 +3,7 @@ package org.utils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 import java.io.ByteArrayOutputStream;
@@ -16,6 +17,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
+import org.utils.WorkLogLogger.LogLevel;
 import picocli.CommandLine;
 
 class WorkLogConfigTest {
@@ -571,9 +573,186 @@ class WorkLogConfigTest {
 
     @Test
     void testCommandLineExecuteInvalidRangeReturnsUsageExitCode(@TempDir Path tempDir) {
-        int exitCode = new CommandLine(new WorkLogConfig())
-                .execute("--start", "2026-04-01", "--end", "2026-03-01", "--out", tempDir.toString());
-        assertThat(exitCode).isEqualTo(CommandLine.ExitCode.USAGE);
+        String err = captureStderr(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-04-01", "--end", "2026-03-01", "--out", tempDir.toString());
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(err).contains("[ERROR]");
+        assertThat(err).contains("endDate cannot be before startDate");
+    }
+
+    @Test
+    void testVerboseModeOutputsDebugDiagnosticsAlongsideSummary(@TempDir Path tempDir) throws IOException {
+        LocalDate monday = LocalDate.of(2026, 12, 7);
+        Path targetDir = tempDir.resolve("12-December");
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(monday);
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config)
+                    .execute("--today", "--out", targetDir.toString(), "--verbose");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(config.logger.getLevel()).isEqualTo(LogLevel.DEBUG);
+        assertThat(output).contains("[DEBUG] Execution config: mode=today");
+        assertThat(output).contains("logLevel=DEBUG");
+        assertThat(output).contains("[DEBUG] Creating output directory: " + targetDir);
+        assertThat(output).contains("[DEBUG] Loaded template 'templates/worklog-day.md'");
+        assertThat(output).contains("[DEBUG] Evaluating date 2026-12-07 (MONDAY): eligible worklog day");
+        assertThat(output).contains("[DEBUG] Writing ");
+        assertThat(output).contains("[INFO] 📋 Summary: 1 file(s) generated in " + targetDir
+                + " (skipped: 0 weekend(s), 0 holiday(s))");
+        assertThat(Files.exists(targetDir.resolve("2026-12-07-Monday.md"))).isTrue();
+    }
+
+    @Test
+    void testDefaultModeOmitsDebugMessagesAndShowsInfoSummary(@TempDir Path tempDir) {
+        LocalDate monday = LocalDate.of(2026, 12, 7);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(monday);
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config)
+                    .execute("--today", "--out", tempDir.toString());
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(config.logger.getLevel()).isEqualTo(LogLevel.INFO);
+        assertThat(output).doesNotContain("[DEBUG]");
+        assertThat(output).contains("[INFO] ");
+        assertThat(output).contains("[INFO] 📋 Summary: 1 file(s) generated in " + tempDir
+                + " (skipped: 0 weekend(s), 0 holiday(s))");
+    }
+
+    @Test
+    void testQuietModeSuppressesStdoutWhileCreatingFiles(@TempDir Path tempDir) {
+        LocalDate monday = LocalDate.of(2026, 12, 7);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(monday);
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config)
+                    .execute("--today", "--out", tempDir.toString(), "--quiet");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(config.logger.getLevel()).isEqualTo(LogLevel.ERROR);
+        assertThat(output).isEmpty();
+        assertThat(Files.exists(tempDir.resolve("2026-12-07-Monday.md"))).isTrue();
+    }
+
+    @Test
+    void testQuietModeStillEmitsErrorsOnInvalidDateRange(@TempDir Path tempDir) {
+        String err = captureStderr(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-04-01", "--end", "2026-03-01", "--out", tempDir.toString(), "-q");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+
+        assertThat(err).contains("[ERROR]");
+        assertThat(err).contains("endDate cannot be before startDate");
+    }
+
+    @Test
+    void testVerboseAndQuietConflictReturnsUsageExitCode(@TempDir Path tempDir) {
+        WorkLogConfig config = new WorkLogConfig();
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config)
+                    .execute("--today", "--out", tempDir.toString(), "--verbose", "--quiet");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+
+        assertThat(output).contains("[ERROR] Cannot combine --verbose (-v) and --quiet (-q).");
+    }
+
+    @Test
+    void testResolveLogLevelRejectsVerboseAndQuietCombined() {
+        WorkLogConfig config = new WorkLogConfig();
+        config.verbose = true;
+        config.quiet = true;
+
+        assertThatThrownBy(config::resolveLogLevel)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Cannot combine --verbose (-v) and --quiet (-q)");
+    }
+
+    @Test
+    void testOverwritingExistingFileLogsWarningAndQuietSuppressesWarning(@TempDir Path tempDir) throws IOException {
+        LocalDate monday = LocalDate.of(2026, 12, 7);
+        Path existingFile = tempDir.resolve("2026-12-07-Monday.md");
+        Files.writeString(existingFile, "old content");
+
+        WorkLogConfig dryRunConfig = new WorkLogConfig();
+        dryRunConfig.clock = fixedClock(monday);
+        String dryRunOut = captureStdout(() -> {
+            int code = new CommandLine(dryRunConfig)
+                    .execute("--today", "--dry-run", "--out", tempDir.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(dryRunOut).contains("[WARN] Target file already exists (would overwrite): " + existingFile);
+
+        WorkLogConfig normalConfig = new WorkLogConfig();
+        normalConfig.clock = fixedClock(monday);
+        String normalOut = captureStdout(() -> {
+            int code = new CommandLine(normalConfig)
+                    .execute("--today", "--out", tempDir.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(normalOut).contains("[WARN] Overwriting existing file: " + existingFile);
+
+        WorkLogConfig quietConfig = new WorkLogConfig();
+        quietConfig.clock = fixedClock(monday);
+        String quietOut = captureStdout(() -> {
+            int code = new CommandLine(quietConfig)
+                    .execute("--today", "--out", tempDir.toString(), "-q");
+            assertThat(code).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(quietOut).isEmpty();
+    }
+
+    @Test
+    void testSummaryIncludesSkippedWeekendAndHolidayCounts(@TempDir Path tempDir) {
+        // 2026-02-05 (Thu), 2026-02-06 (Waitangi Day - Fri), 2026-02-07 (Sat), 2026-02-08 (Sun), 2026-02-09 (Mon)
+        WorkLogConfig config = new WorkLogConfig();
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config)
+                    .execute("--start", "2026-02-05", "--end", "2026-02-09", "--out", tempDir.toString(), "-v");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(output).contains("[DEBUG] Evaluating date 2026-02-06 (FRIDAY): skipped (NZ holiday: Waitangi Day)");
+        assertThat(output).contains("[DEBUG] Evaluating date 2026-02-07 (SATURDAY): skipped (weekend)");
+        assertThat(output).contains("[INFO] 📋 Summary: 2 file(s) generated in " + tempDir
+                + " (skipped: 2 weekend(s), 1 holiday(s))");
+    }
+
+    @Test
+    void testAppendModeSupportsVerboseAndQuiet(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("nested").resolve("append-log.md");
+
+        String verboseOut = captureStdout(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("-a", file.toString(), "-c", "Verbose note", "-v");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(verboseOut).contains("[DEBUG] Execution config: mode=append");
+        assertThat(verboseOut).contains("[DEBUG] Creating parent directory:");
+        assertThat(verboseOut).contains("[INFO] 📋 Summary: appended ");
+
+        String quietOut = captureStdout(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("-a", file.toString(), "-c", "Quiet note", "-q");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(quietOut).isEmpty();
+
+        String content = Files.readString(file);
+        assertThat(content).contains("Verbose note");
+        assertThat(content).contains("Quiet note");
     }
 
     private static Clock fixedClock(LocalDate date) {
@@ -591,6 +770,18 @@ class WorkLogConfigTest {
             System.setOut(originalOut);
         }
         return outputStream.toString(StandardCharsets.UTF_8);
+    }
+
+    private static String captureStderr(Runnable action) {
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream errStream = new ByteArrayOutputStream();
+        try {
+            System.setErr(new PrintStream(errStream, true, StandardCharsets.UTF_8));
+            action.run();
+        } finally {
+            System.setErr(originalErr);
+        }
+        return errStream.toString(StandardCharsets.UTF_8);
     }
 
     private static int countOccurrences(String text, String search) {

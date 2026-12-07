@@ -78,5 +78,7 @@ runs:
         java -jar "$JAR_PATH" --version
         java -jar "$JAR_PATH" --help
         java -jar "$JAR_PATH" --today --dry-run
+        java -jar "$JAR_PATH" --today --dry-run --verbose
+        java -jar "$JAR_PATH" --today --dry-run --quiet
         java -jar "$JAR_PATH" --this-week --dry-run
         echo "================= Fat JAR smoke test passed =================="

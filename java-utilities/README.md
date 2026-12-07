@@ -23,6 +23,8 @@ The primary utility is **`worklog-cli`**, a Picocli-based markdown generator tha
 | `-c`, `--content` | `TEXT` | Markdown content to append (requires `--append`) |
 | `-o`, `--out` | `DIR` | Target output directory (default: `/mnt/c/workspace/TESTS`) |
 | `-d`, `--dry-run`, `--dryrun` | — | Preview actions without creating or modifying files |
+| `-v`, `--verbose` | — | Enable verbose logging (detailed `DEBUG` diagnostic output) |
+| `-q`, `--quiet` | — | Suppress informational and warning output; only show errors |
 | `-h`, `--help` | — | Show help message and exit |
 | `-V`, `--version` | — | Show version information and exit |
 
@@ -35,8 +37,11 @@ java -jar worklog-cli-0.4.2-all.jar --today
 # Generate today's worklog directly into a target directory
 java -jar worklog-cli-0.4.2-all.jar --today --out "./2026/12-December"
 
-# Preview today's worklog without writing files
-java -jar worklog-cli-0.4.2-all.jar --today --dry-run
+# Preview today's worklog without writing files (with verbose diagnostics)
+java -jar worklog-cli-0.4.2-all.jar --today --dry-run --verbose
+
+# Generate today's worklog quietly (errors only)
+java -jar worklog-cli-0.4.2-all.jar --today --out "./2026/12-December" --quiet
 
 # Generate the current work week (Mon-Fri)
 java -jar worklog-cli-0.4.2-all.jar --this-week
@@ -55,8 +60,9 @@ java -jar worklog-cli-0.4.2-all.jar -a ./notes.md -c "Completed ticket PROJ-123"
 
 - Inserts the formatted date header (`# yyyy-MM-dd-EEEE`) and daily markdown template (`templates/worklog-day.md`).
 - Appends the **End of week Reflection** section automatically on **Fridays**.
-- Skips **weekends** (Saturday & Sunday) and **New Zealand Public Holidays** (2026 schedule).
-- Validates mutually exclusive modes (`--today`, `--this-week`, `--start`/`--end`, and `--append`/`--content` cannot be combined).
+- Skips **weekends** (Saturday & Sunday) and **New Zealand Public Holidays** (2026 schedule) and reports skipped counts in the output summary.
+- Emits structured log levels (`[DEBUG]`, `[INFO]`, `[WARN]`, `[ERROR]`): default is `INFO`, `--verbose` (`-v`) enables `DEBUG` diagnostics and exception stack traces, and `--quiet` (`-q`) suppresses non-error output (`ERROR` only).
+- Validates mutually exclusive modes (`--today`, `--this-week`, `--start`/`--end`, and `--append`/`--content` cannot be combined, nor can `--verbose` and `--quiet`).
 - **Exit codes**: `0` on success, `2` on invalid or conflicting CLI options/date ranges.
 
 ---

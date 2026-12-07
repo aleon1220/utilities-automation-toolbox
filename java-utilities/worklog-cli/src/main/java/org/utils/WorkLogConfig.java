@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 
+import org.utils.WorkLogLogger.LogLevel;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -38,6 +39,10 @@ import picocli.CommandLine.Option;
                 "    worklog-cli --start 2026-03-01 --end 2026-03-31",
                 "  Preview without writing files:",
                 "    worklog-cli --today --dry-run",
+                "  Preview with verbose diagnostic logging:",
+                "    worklog-cli --today --dry-run --verbose",
+                "  Run quietly (suppress non-error output):",
+                "    worklog-cli --today --quiet",
                 "  Append a note to an existing markdown file:",
                 "    worklog-cli --append /path/to/file.md --content \"Completed ticket PROJ-123\""
         },
@@ -73,6 +78,14 @@ public class WorkLogConfig implements Callable<Integer> {
             description = "Preview actions without creating or modifying files")
     boolean dryrun;
 
+    @Option(names = { "-v", "--verbose" },
+            description = "Enable verbose logging (detailed DEBUG diagnostic output)")
+    boolean verbose;
+
+    @Option(names = { "-q", "--quiet" },
+            description = "Suppress informational and warning output; only show errors")
+    boolean quiet;
+
     @Option(names = { "-h", "--help" }, usageHelp = true, description = "Show this help message and exit")
     boolean help;
 
@@ -81,8 +94,23 @@ public class WorkLogConfig implements Callable<Integer> {
 
     Clock clock = Clock.systemDefaultZone();
 
+    final WorkLogLogger logger = new WorkLogLogger();
+
     LocalDate today() {
         return LocalDate.now(clock);
+    }
+
+    LogLevel resolveLogLevel() {
+        if (verbose && quiet) {
+            throw new IllegalStateException("Cannot combine --verbose (-v) and --quiet (-q).");
+        }
+        if (verbose) {
+            return LogLevel.DEBUG;
+        }
+        if (quiet) {
+            return LogLevel.ERROR;
+        }
+        return LogLevel.INFO;
     }
 
     static class ManifestVersionProvider implements CommandLine.IVersionProvider {
@@ -122,43 +150,60 @@ public class WorkLogConfig implements Callable<Integer> {
     }
 
     public void createMarkdownFiles() {
+        logger.setLevel(resolveLogLevel());
         if (startDate.isEmpty() || endDate.isEmpty()) {
-            System.out.println("======= Start and end dates are required");
+            logger.error("Start and end dates are required");
             return;
         }
         createMarkdownFiles(startDate.get());
     }
 
     public void createMarkdownFiles(LocalDate startDate) {
+        logger.setLevel(resolveLogLevel());
         if (startDate == null || endDate.isEmpty()) {
-            System.out.println("======= Start and end dates are required");
+            logger.error("Start and end dates are required");
             return;
         }
         if (!isValidDateRange(startDate, endDate.get())) {
-            System.out.println("======= Invalid date range");
+            logger.error("Invalid date range");
             return;
         }
 
         try {
             if (dryrun) {
-                System.out.println("🧪 ======= DRY RUN MODE ENABLED =======");
+                logger.info("🧪 DRY RUN MODE ENABLED");
             }
 
             Path outputDir = resolveOutputDirectory();
-            System.out.println("======= 📂 Target output directory: " + outputDir);
+            logger.info("📂 Target output directory: " + outputDir);
 
-            String template = dryrun ? null : loadResource("templates/worklog-day.md");
+            String template = null;
+            if (!dryrun) {
+                template = loadResource("templates/worklog-day.md");
+                logger.debugf("Loaded template 'templates/worklog-day.md' (%d chars)", template.length());
+            } else {
+                logger.debug("Skipping template load in dry-run mode");
+            }
+
             List<Path> createdFiles = new ArrayList<>();
+            int skippedWeekends = 0;
+            int skippedHolidays = 0;
 
             for (LocalDate date = startDate; !date.isAfter(endDate.get()); date = date.plusDays(1)) {
 
                 if (isWeekend(date)) {
-                    System.out.println("======= Skipping Weekend for " + formatDateForFileName(date));
+                    skippedWeekends++;
+                    logger.debugf("Evaluating date %s (%s): skipped (weekend)", date, date.getDayOfWeek());
+                    logger.info("Skipping Weekend for " + formatDateForFileName(date));
                     continue;
                 }
 
                 if (isNZHoliday(date)) {
-                    System.out.println("======= Skipping new Zealand Holiday " + Holidays.getNZHolidayName(date));
+                    skippedHolidays++;
+                    String holidayName = Holidays.getNZHolidayName(date);
+                    logger.debugf("Evaluating date %s (%s): skipped (NZ holiday: %s)", date, date.getDayOfWeek(),
+                            holidayName);
+                    logger.info("Skipping new Zealand Holiday " + holidayName);
                     continue;
                 }
 
@@ -166,13 +211,18 @@ public class WorkLogConfig implements Callable<Integer> {
                 String fileName = standardizedDateName + ".md";
                 Path filePath = outputDir.resolve(fileName);
                 boolean isFriday = date.getDayOfWeek() == DayOfWeek.FRIDAY;
+                boolean alreadyExists = Files.exists(filePath);
+
+                logger.debugf("Evaluating date %s (%s): eligible worklog day (friday=%s, exists=%s)",
+                        date, date.getDayOfWeek(), isFriday, alreadyExists);
 
                 if (dryrun) {
-                    System.out.printf("======= 📝 [DRY RUN] Would create file %s at path %s %n", fileName,
-                            filePath);
+                    if (alreadyExists) {
+                        logger.warn("Target file already exists (would overwrite): " + filePath);
+                    }
+                    logger.infof("📝 [DRY RUN] Would create file %s at path %s", fileName, filePath);
                     if (isFriday) {
-                        System.out.printf("======= 🛠️ [DRY RUN] Would add Friday Reflection block to file %s %n",
-                                fileName);
+                        logger.infof("🛠️ [DRY RUN] Would add Friday Reflection block to file %s", fileName);
                     }
                     createdFiles.add(filePath);
                     continue;
@@ -183,67 +233,89 @@ public class WorkLogConfig implements Callable<Integer> {
                     fullMarkdownContent += textFridayTemplate;
                 }
 
+                if (alreadyExists) {
+                    logger.warn("Overwriting existing file: " + filePath);
+                }
+
+                int byteLength = fullMarkdownContent.getBytes(StandardCharsets.UTF_8).length;
+                logger.debugf("Writing %d bytes (UTF-8) to %s", byteLength, filePath);
                 Files.writeString(filePath, fullMarkdownContent, StandardCharsets.UTF_8);
 
                 if (isFriday) {
-                    System.out.printf("======= 🔀 Friday Reflection block added to file %s %n", fileName);
+                    logger.infof("🔀 Friday Reflection block added to file %s", fileName);
                 }
 
-                System.out.printf("======= ✅ Created file %s at path %s %n", fileName, filePath);
+                logger.infof("✅ Created file %s at path %s", fileName, filePath);
                 createdFiles.add(filePath);
             } // end of for loop iterating over dates
 
             if (dryrun) {
-                System.out.printf("======= 📋 [DRY RUN] Summary: %d file(s) would be generated in %s%n",
-                        createdFiles.size(), outputDir);
+                logger.infof(
+                        "📋 [DRY RUN] Summary: %d file(s) would be generated in %s (skipped: %d weekend(s), %d holiday(s))",
+                        createdFiles.size(), outputDir, skippedWeekends, skippedHolidays);
             } else {
-                System.out.printf("======= 📋 Summary: %d file(s) generated in %s%n",
-                        createdFiles.size(), outputDir);
+                logger.infof("📋 Summary: %d file(s) generated in %s (skipped: %d weekend(s), %d holiday(s))",
+                        createdFiles.size(), outputDir, skippedWeekends, skippedHolidays);
                 for (Path file : createdFiles) {
-                    System.out.println("======= 📄 Generated file: " + file);
+                    logger.info("📄 Generated file: " + file);
                 }
             }
         } catch (IOException e) {
-            System.err.println("Error creating markdown files: " + e.getMessage());
-            e.printStackTrace();
+            logger.error("Error creating markdown files: " + e.getMessage(), e);
         } // end of catch block
     } // end of createMarkdownFiles()
 
     public static void addContentToMarkdownFile(String overrideMarkdownFilePath, String xtraMarkdownContent) {
+        addContentToMarkdownFile(overrideMarkdownFilePath, xtraMarkdownContent, new WorkLogLogger());
+    }
+
+    static void addContentToMarkdownFile(String overrideMarkdownFilePath, String xtraMarkdownContent,
+            WorkLogLogger activeLogger) {
         if (overrideMarkdownFilePath == null || overrideMarkdownFilePath.isBlank()) {
-            System.err.println("======= Error: File path cannot be null or empty");
+            activeLogger.error("File path cannot be null or empty");
             return;
         }
-        addContentToMarkdownFile(Path.of(overrideMarkdownFilePath), xtraMarkdownContent);
+        addContentToMarkdownFile(Path.of(overrideMarkdownFilePath), xtraMarkdownContent, activeLogger);
     }
 
     public static void addContentToMarkdownFile(Path filePath, String xtraMarkdownContent) {
+        addContentToMarkdownFile(filePath, xtraMarkdownContent, new WorkLogLogger());
+    }
+
+    static void addContentToMarkdownFile(Path filePath, String xtraMarkdownContent, WorkLogLogger activeLogger) {
         if (filePath == null) {
-            System.err.println("======= Error: File path cannot be null");
+            activeLogger.error("File path cannot be null");
             return;
         }
         try {
             var headerWorkLogDayFormatted = String.format("## %s appending %n", formatDateForFileName(LocalDate.now()));
             String body = xtraMarkdownContent != null ? xtraMarkdownContent : "";
             String contentToAppend = headerWorkLogDayFormatted + body + System.lineSeparator();
-            System.out.println("======= ⏭️ markdown content to add: " + headerWorkLogDayFormatted + body);
+            int byteLength = contentToAppend.getBytes(StandardCharsets.UTF_8).length;
+
+            activeLogger.debugf("Appending %d bytes (UTF-8) to %s (exists=%s)",
+                    byteLength, filePath, Files.exists(filePath));
+            activeLogger.info("⏭️ markdown content to add: " + headerWorkLogDayFormatted + body);
 
             if (filePath.getParent() != null) {
+                if (!Files.exists(filePath.getParent())) {
+                    activeLogger.debug("Creating parent directory: " + filePath.getParent());
+                }
                 Files.createDirectories(filePath.getParent());
             }
             Files.writeString(filePath, contentToAppend, StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            System.out.println("======= 📝 markdown override added to file " + filePath);
+            activeLogger.info("📝 markdown override added to file " + filePath);
+            activeLogger.infof("📋 Summary: appended %d byte(s) to %s", byteLength, filePath);
         } catch (IOException e) {
-            System.err.println("======= Error appending to file " + filePath + ": " + e.getMessage());
-            e.printStackTrace();
+            activeLogger.error("Error appending to file " + filePath + ": " + e.getMessage(), e);
         }
     }
 
     public static boolean isValidDateRange(LocalDate start, LocalDate end) {
         var result = performDateValidation(start, end);
         if (result.hasError()) {
-            System.out.println("======= " + result.errorMessage());
+            new WorkLogLogger(LogLevel.ERROR).error(result.errorMessage());
         }
         return !result.hasError();
     }
@@ -284,6 +356,11 @@ public class WorkLogConfig implements Callable<Integer> {
 
     @Override
     public Integer call() {
+        if (verbose && quiet) {
+            return usageError("Cannot combine --verbose (-v) and --quiet (-q).");
+        }
+        logger.setLevel(resolveLogLevel());
+
         boolean hasAppendArgs = appendFile.isPresent() || appendContent.isPresent();
         boolean hasDateArgs = today || thisWeek || startDate.isPresent() || endDate.isPresent();
 
@@ -295,13 +372,17 @@ public class WorkLogConfig implements Callable<Integer> {
             if (appendFile.isEmpty() || appendContent.isEmpty()) {
                 return usageError("Both --append (-a) and --content (-c) are required to append content.");
             }
+            logger.debugf("Execution config: mode=append, file=%s, contentChars=%d, dryRun=%s, logLevel=%s",
+                    appendFile.get(), appendContent.get().length(), dryrun, logger.getLevel());
             if (dryrun) {
-                System.out.println("🧪 ======= DRY RUN MODE ENABLED =======");
-                System.out.printf("======= 📝 [DRY RUN] Would append content to %s%n", appendFile.get());
-                System.out.printf("======= ⏭️ [DRY RUN] Content: %s%n", appendContent.get());
+                logger.info("🧪 DRY RUN MODE ENABLED");
+                logger.infof("📝 [DRY RUN] Would append content to %s", appendFile.get());
+                logger.infof("⏭️ [DRY RUN] Content: %s", appendContent.get());
+                logger.infof("📋 [DRY RUN] Summary: would append %d char(s) to %s",
+                        appendContent.get().length(), appendFile.get());
                 return CommandLine.ExitCode.OK;
             }
-            addContentToMarkdownFile(appendFile.get(), appendContent.get());
+            addContentToMarkdownFile(appendFile.get(), appendContent.get(), logger);
             return CommandLine.ExitCode.OK;
         }
 
@@ -338,6 +419,10 @@ public class WorkLogConfig implements Callable<Integer> {
             return usageError("Output directory (--out) cannot be empty.");
         }
 
+        String mode = today ? "today" : (thisWeek ? "this-week" : "date-range");
+        logger.debugf("Execution config: mode=%s, start=%s, end=%s, out=%s, dryRun=%s, logLevel=%s",
+                mode, startDate.get(), endDate.get(), baseOutputDir, dryrun, logger.getLevel());
+
         createMarkdownFiles(startDate.get());
         return CommandLine.ExitCode.OK;
     }
@@ -347,7 +432,7 @@ public class WorkLogConfig implements Callable<Integer> {
     }
 
     private int usageError(String message) {
-        System.out.println("======= Error: " + message);
+        System.out.println("[ERROR] " + message);
         new CommandLine(this).usage(System.out);
         return CommandLine.ExitCode.USAGE;
     }
@@ -362,15 +447,22 @@ public class WorkLogConfig implements Callable<Integer> {
             throw new IllegalArgumentException("Output directory cannot be null or blank");
         }
         Path dir = Path.of(baseOutputDir);
+        boolean exists = Files.exists(dir);
 
         if (dryrun) {
-            System.out.println("======= 🛠️ [DRY RUN] Would ensure output directory exists: " + dir);
+            logger.debugf("Output directory status: path=%s, exists=%s", dir, exists);
+            logger.info("🛠️ [DRY RUN] Would ensure output directory exists: " + dir);
             return dir;
         }
 
         try {
+            if (exists) {
+                logger.debug("Output directory already exists: " + dir);
+            } else {
+                logger.debug("Creating output directory: " + dir);
+            }
             Files.createDirectories(dir);
-            System.out.println("======= 📁 Output directory: " + dir);
+            logger.info("📁 Output directory: " + dir);
         } catch (IOException e) {
             throw new IllegalStateException("Unable to create output directory: " + dir, e);
         }
