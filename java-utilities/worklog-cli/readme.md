@@ -124,6 +124,8 @@ When executed via Picocli (`new CommandLine(new WorkLogConfig()).execute(args)`)
 
 ## Javadoc Generation
 
+`:javadoc` enforces strict `-Xdoclint:all` and `-Werror` checks with UTF-8 encoding (warnings fail the build):
+
 ```bash
 ./gradlew :java-utilities:worklog-cli:javadoc
 ```
@@ -131,6 +133,16 @@ When executed via Picocli (`new CommandLine(new WorkLogConfig()).execute(args)`)
 Generated HTML output:
 ```
 java-utilities/worklog-cli/build/docs/javadoc/index.html
+```
+
+Open the generated Javadoc HTML in a browser:
+
+```bash
+# Linux desktop
+xdg-open java-utilities/worklog-cli/build/docs/javadoc/index.html
+
+# WSL (opens in Windows default browser)
+explorer.exe "$(wslpath -w java-utilities/worklog-cli/build/docs/javadoc/index.html)"
 ```
 
 ---
@@ -194,4 +206,4 @@ explorer.exe "$(wslpath -w java-utilities/worklog-cli/build/reports/jacoco/test/
 - [x] **Dynamic & Multi-Year Holiday Support**: Expand `Holidays.java` to dynamically calculate movable holidays or support multi-year / multi-region holiday sets.
 - [x] **Customizable Templates**: Allow specifying external template files via CLI option instead of relying solely on built-in classpath resources.
 - [x] **Configurable Work Schedules**: Support custom work-week definitions (e.g. 4-day work weeks or custom weekend days).
-- [ ] **Javadoc Cleanup**: Add Javadoc comments to resolve remaining public API Javadoc warnings.
+- [x] **Javadoc Cleanup**: Add Javadoc comments to resolve remaining public API Javadoc warnings.

@@ -22,6 +22,16 @@ import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
+/**
+ * Picocli CLI command and automated markdown worklog generator.
+ *
+ * <p>Supports generating daily worklogs for {@code --today}, {@code --this-week}, or custom
+ * {@code --start}/{@code --end} date ranges while skipping off/weekend days per {@link
+ * WorkSchedule} and regional public holidays per {@link Holidays}, rendering built-in or external
+ * templates via {@link WorkLogTemplates}, appending dated notes via {@code --append}/{@code
+ * --content}, previewing changes via {@code --dry-run}, and emitting structured logs via {@link
+ * WorkLogLogger}.
+ */
 @Command(
         name = "worklog-cli",
         versionProvider = WorkLogConfig.ManifestVersionProvider.class,
@@ -131,6 +141,13 @@ public class WorkLogConfig implements Callable<Integer> {
 
     final WorkLogLogger logger = new WorkLogLogger();
 
+    /**
+     * Creates a {@link WorkLogConfig} instance with default CLI option values, the system
+     * default {@link Clock}, and {@link WorkLogLogger.LogLevel#INFO} logging.
+     */
+    public WorkLogConfig() {
+    }
+
     LocalDate today() {
         return LocalDate.now(clock);
     }
@@ -182,6 +199,11 @@ public class WorkLogConfig implements Callable<Integer> {
         return formatter.format(date);
     }
 
+    /**
+     * Generates worklog markdown files for the configured {@code startDate} through {@code
+     * endDate} range (inclusive), logging an error and returning early if either date bound is
+     * empty.
+     */
     public void createMarkdownFiles() {
         logger.setLevel(resolveLogLevel());
         if (startDate.isEmpty() || endDate.isEmpty()) {
@@ -191,6 +213,13 @@ public class WorkLogConfig implements Callable<Integer> {
         createMarkdownFiles(startDate.get());
     }
 
+    /**
+     * Validates the date range from {@code startDate} through the configured {@code endDate}
+     * (inclusive), resolves the holiday region, templates, and work schedule, and generates (or
+     * previews in dry-run mode) worklog markdown files.
+     *
+     * @param startDate inclusive start date for worklog generation
+     */
     public void createMarkdownFiles(LocalDate startDate) {
         logger.setLevel(resolveLogLevel());
         if (startDate == null || endDate.isEmpty()) {
@@ -345,6 +374,14 @@ public class WorkLogConfig implements Callable<Integer> {
         }
     }
 
+    /**
+     * Appends a dated markdown section header and content to the file at {@code
+     * overrideMarkdownFilePath}, creating parent directories and the target file if needed, using a
+     * default {@link WorkLogLogger}.
+     *
+     * @param overrideMarkdownFilePath target markdown file path
+     * @param xtraMarkdownContent markdown content to append (treated as empty when {@code null})
+     */
     public static void addContentToMarkdownFile(String overrideMarkdownFilePath, String xtraMarkdownContent) {
         addContentToMarkdownFile(overrideMarkdownFilePath, xtraMarkdownContent, new WorkLogLogger());
     }
@@ -358,6 +395,13 @@ public class WorkLogConfig implements Callable<Integer> {
         addContentToMarkdownFile(Path.of(overrideMarkdownFilePath), xtraMarkdownContent, activeLogger);
     }
 
+    /**
+     * Appends a dated markdown section header and content to {@code filePath}, creating parent
+     * directories and the target file if needed, using a default {@link WorkLogLogger}.
+     *
+     * @param filePath target markdown file path
+     * @param xtraMarkdownContent markdown content to append (treated as empty when {@code null})
+     */
     public static void addContentToMarkdownFile(Path filePath, String xtraMarkdownContent) {
         addContentToMarkdownFile(filePath, xtraMarkdownContent, new WorkLogLogger());
     }
@@ -392,6 +436,14 @@ public class WorkLogConfig implements Callable<Integer> {
         }
     }
 
+    /**
+     * Validates that {@code end} is not before {@code start} and that the span between them does
+     * not exceed 30 days, logging an error message when invalid.
+     *
+     * @param start inclusive start date
+     * @param end inclusive end date
+     * @return {@code true} if the date range is valid, {@code false} otherwise
+     */
     public static boolean isValidDateRange(LocalDate start, LocalDate end) {
         var result = performDateValidation(start, end);
         if (result.hasError()) {
@@ -438,6 +490,14 @@ public class WorkLogConfig implements Callable<Integer> {
         return schedule.isOffDay(date);
     }
 
+    /**
+     * Validates CLI options and executes either append mode ({@code --append}/{@code --content}) or
+     * markdown worklog generation for {@code --today}, {@code --this-week}, or {@code
+     * --start}/{@code --end}.
+     *
+     * @return {@link CommandLine.ExitCode#OK} on success, or {@link CommandLine.ExitCode#USAGE} on
+     *     conflicting or invalid CLI options
+     */
     @Override
     public Integer call() {
         if (verbose && quiet) {
@@ -551,6 +611,9 @@ public class WorkLogConfig implements Callable<Integer> {
         return CommandLine.ExitCode.OK;
     }
 
+    /**
+     * Backward-compatible {@code void} entry point delegating execution to {@link #call()}.
+     */
     public void run() {
         call();
     }
@@ -561,6 +624,12 @@ public class WorkLogConfig implements Callable<Integer> {
         return CommandLine.ExitCode.USAGE;
     }
 
+    /**
+     * CLI entry point that executes {@link WorkLogConfig} via Picocli and terminates the JVM with
+     * the returned exit code.
+     *
+     * @param args command-line arguments
+     */
     public static void main(String[] args) {
         int exitCode = new CommandLine(new WorkLogConfig()).execute(args);
         System.exit(exitCode);

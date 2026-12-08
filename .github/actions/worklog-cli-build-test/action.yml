@@ -44,6 +44,10 @@ runs:
         ./gradlew :java-utilities:worklog-cli:clean :java-utilities:worklog-cli:test
         echo "================= Test suite & coverage verification completed =================="
 
+        echo "================= Generating & verifying Javadoc (strict -Xdoclint:all -Werror) =================="
+        ./gradlew :java-utilities:worklog-cli:javadoc
+        echo "================= Javadoc verification completed =================="
+
     - name: Package Fat JAR with Gradle
       id: build
       shell: bash

@@ -8,7 +8,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
+/**
+ * Console display and diagnostics utility for printing formatted public holiday tables, remaining
+ * days in the current month with ISO/NZ week numbers, and holiday map inspection details.
+ */
 public class WorkLogDisplay {
+
+    /**
+     * Creates a {@link WorkLogDisplay} instance.
+     */
+    public WorkLogDisplay() {
+    }
 
     void main() {
         System.out.println("Hello from instance JDK25 main!");
@@ -22,6 +32,11 @@ public class WorkLogDisplay {
     static LocalDate endOfMonth = LocalDate.now()
             .withDayOfMonth(LocalDate.now().getMonth().length(LocalDate.now().isLeapYear()));
 
+    /**
+     * Prints a formatted table of New Zealand national public holidays ({@link
+     * Holidays.Region#NZ}) for the current calendar year by delegating to {@link
+     * #printHolidays(int, Holidays.Region)}.
+     */
     public static void printHolidays() {
         printHolidays(LocalDate.now().getYear(), Holidays.Region.NZ);
     }
@@ -84,6 +99,10 @@ public class WorkLogDisplay {
         System.out.printf("----------------------------------------------%n");
     }
 
+    /**
+     * Prints diagnostic details for the current year's New Zealand public holiday map, including
+     * its runtime {@link Map} implementation class and entries.
+     */
     public static void printDataStructures() {
         int currentYear = LocalDate.now().getYear();
         Map<LocalDate, String> nzHolidays = Holidays.getNZHolidays(currentYear);

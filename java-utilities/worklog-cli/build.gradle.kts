@@ -2,6 +2,8 @@
  * Gradle build configuration for the worklog-cli Java CLI application.
  */
 
+import org.gradle.external.javadoc.StandardJavadocDocletOptions
+
 plugins {
   java
   application
@@ -57,6 +59,20 @@ tasks.jacocoTestCoverageVerification {
 
 // Apply a specific Java toolchain to ease working on different environments.
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
+
+tasks.javadoc {
+  isFailOnError = true
+  (options as StandardJavadocDocletOptions).apply {
+    encoding = "UTF-8"
+    charSet = "UTF-8"
+    docEncoding = "UTF-8"
+    windowTitle = "WorkLog CLI API"
+    docTitle = "WorkLog CLI API"
+    quiet()
+    addBooleanOption("Xdoclint:all", true)
+    addBooleanOption("Werror", true)
+  }
+}
 
 // Configure the Semantic Versioning behavior
 scmVersion {
