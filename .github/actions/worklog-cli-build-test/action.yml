@@ -81,5 +81,10 @@ runs:
         java -jar "$JAR_PATH" --today --dry-run --verbose
         java -jar "$JAR_PATH" --today --dry-run --quiet
         java -jar "$JAR_PATH" --start 2027-01-25 --end 2027-01-29 --region NZ-WLG --dry-run
+        TMP_TEMPLATE=$(mktemp /tmp/worklog-template-XXXXXX.md)
+        printf '# {{title_date}}\nWeek {{week_number}} ({{date}})\n' > "$TMP_TEMPLATE"
+        java -jar "$JAR_PATH" --start 2026-03-06 --template "$TMP_TEMPLATE" --no-friday-template --dry-run --verbose
+        rm -f "$TMP_TEMPLATE"
+        java -jar "$JAR_PATH" --this-week --work-days MON-THU --dry-run --verbose
         java -jar "$JAR_PATH" --this-week --dry-run
         echo "================= Fat JAR smoke test passed =================="

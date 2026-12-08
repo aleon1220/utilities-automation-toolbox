@@ -1,13 +1,11 @@
 package org.utils;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -18,6 +16,8 @@ import java.util.concurrent.Callable;
 
 import org.utils.Holidays.Region;
 import org.utils.WorkLogLogger.LogLevel;
+import org.utils.WorkLogTemplates.LoadedTemplate;
+import org.utils.WorkLogTemplates.TemplateSet;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -34,12 +34,20 @@ import picocli.CommandLine.Option;
                 "    worklog-cli --today --out /path/to/worklogs",
                 "  Generate worklogs for the current work week (Mon-Fri):",
                 "    worklog-cli --this-week",
+                "  Generate worklogs for a 4-day work week (Mon-Thu) or custom weekend days:",
+                "    worklog-cli --this-week --work-days MON-THU",
+                "    worklog-cli --this-week --weekend-days WED,SAT,SUN",
                 "  Generate a single specific day:",
                 "    worklog-cli --start 2026-03-10",
                 "  Generate a custom date range (max 30 days):",
                 "    worklog-cli --start 2026-03-01 --end 2026-03-31",
                 "  Generate worklogs with a regional or international holiday calendar:",
                 "    worklog-cli --start 2027-01-25 --end 2027-01-29 --region NZ-WLG",
+                "  Generate today's worklog with a custom template:",
+                "    worklog-cli --today --template /path/to/my-day.md",
+                "  Generate a week with custom daily and Friday templates (or disable Friday block):",
+                "    worklog-cli --this-week -T /path/to/day.md --friday-template /path/to/friday.md",
+                "    worklog-cli --this-week --no-friday-template",
                 "  Preview without writing files:",
                 "    worklog-cli --today --dry-run",
                 "  Preview with verbose diagnostic logging:",
@@ -54,7 +62,7 @@ public class WorkLogConfig implements Callable<Integer> {
     @Option(names = { "--today" }, description = "Generate a worklog for today")
     boolean today;
 
-    @Option(names = { "-t", "--this-week" }, description = "Generate worklogs for the current work week (Mon-Fri)")
+    @Option(names = { "-t", "--this-week" }, description = "Generate worklogs for the current work week (default: Mon-Fri)")
     boolean thisWeek;
 
     @Option(names = { "-s", "--start" }, paramLabel = "YYYY-MM-DD",
@@ -80,6 +88,26 @@ public class WorkLogConfig implements Callable<Integer> {
     @Option(names = { "-r", "--region" }, paramLabel = "REGION", defaultValue = "NZ",
             description = "Holiday region (NZ, NZ-AKL, NZ-WLG, NZ-CHC, NZ-OTA, NZ-STL, NZ-TKI, NZ-HKB, NZ-MBH, NZ-NSN, NZ-WTC, NZ-STC, AU, US, UK, NONE; default: ${DEFAULT-VALUE})")
     String holidayRegion = "NZ";
+
+    @Option(names = { "-w", "--work-days" }, paramLabel = "DAYS",
+            description = "Active working days as range or comma-separated list (e.g. MON-THU, MON,TUE,THU,FRI; default: MON-FRI)")
+    Optional<String> workDaysOption = Optional.empty();
+
+    @Option(names = { "--weekend-days" }, paramLabel = "DAYS",
+            description = "Non-working/weekend days as range or comma-separated list (e.g. FRI-SUN, WED,SAT,SUN; mutually exclusive with --work-days)")
+    Optional<String> weekendDaysOption = Optional.empty();
+
+    @Option(names = { "-T", "--template" }, paramLabel = "FILE",
+            description = "External daily markdown template file (overrides built-in template)")
+    Optional<String> templateFile = Optional.empty();
+
+    @Option(names = { "--friday-template" }, paramLabel = "FILE",
+            description = "External Friday reflection template file (overrides built-in Friday block)")
+    Optional<String> fridayTemplateFile = Optional.empty();
+
+    @Option(names = { "--no-friday-template" },
+            description = "Disable appending the Friday reflection block on Fridays")
+    boolean noFridayTemplate;
 
     @Option(names = { "-d", "--dry-run", "--dryrun" },
             description = "Preview actions without creating or modifying files")
@@ -111,6 +139,14 @@ public class WorkLogConfig implements Callable<Integer> {
         return Region.parse(holidayRegion);
     }
 
+    WorkSchedule resolveWorkSchedule() {
+        return WorkSchedule.resolve(workDaysOption, weekendDaysOption);
+    }
+
+    TemplateSet resolveTemplates() {
+        return WorkLogTemplates.resolve(templateFile, fridayTemplateFile, noFridayTemplate);
+    }
+
     LogLevel resolveLogLevel() {
         if (verbose && quiet) {
             throw new IllegalStateException("Cannot combine --verbose (-v) and --quiet (-q).");
@@ -135,24 +171,10 @@ public class WorkLogConfig implements Callable<Integer> {
         }
     }
 
-    static String textFridayTemplate = """
-
-            ## End of week Reflection 
-            
-            1. week_reflection
-            2. week_learning
-            3. next_week_goal
-
-            """;
+    static String textFridayTemplate = WorkLogTemplates.loadClasspathResource(WorkLogTemplates.DEFAULT_FRIDAY_RESOURCE);
 
     static String loadResource(String resourcePath) {
-        try (var in = WorkLogConfig.class.getClassLoader().getResourceAsStream(resourcePath)) {
-            if (in == null)
-                throw new IllegalStateException("Template not found on classpath: " + resourcePath);
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to read resource: " + resourcePath, e);
-        } // end of catch
+        return WorkLogTemplates.loadClasspathResource(resourcePath);
     } // end of loadResource()
 
     static String formatDateForFileName(LocalDate date) {
@@ -180,21 +202,53 @@ public class WorkLogConfig implements Callable<Integer> {
             return;
         }
 
+        Region region = resolveHolidayRegion();
+        TemplateSet templates = resolveTemplates();
+        WorkSchedule schedule = resolveWorkSchedule();
+        createMarkdownFiles(startDate, region, templates, schedule);
+    }
+
+    private void createMarkdownFiles(
+            LocalDate startDate,
+            Region region,
+            TemplateSet templates,
+            WorkSchedule schedule) {
         try {
-            Region region = resolveHolidayRegion();
             if (dryrun) {
                 logger.info("🧪 DRY RUN MODE ENABLED");
             }
 
             Path outputDir = resolveOutputDirectory();
             logger.info("📂 Target output directory: " + outputDir);
+            if (!schedule.isDefault()) {
+                logger.infof("📅 Using custom work schedule: workDays=%s (offDays=%s, reflectionDay=%s)",
+                        schedule.formatWorkDays(), schedule.formatOffDays(), schedule.lastWorkDay());
+            }
 
-            String template = null;
-            if (!dryrun) {
-                template = loadResource("templates/worklog-day.md");
-                logger.debugf("Loaded template 'templates/worklog-day.md' (%d chars)", template.length());
+            LoadedTemplate dailyTemplate = templates.daily();
+            logger.debugf("Loaded template '%s' (%d chars)",
+                    dailyTemplate.source(), dailyTemplate.content().length());
+            if (dailyTemplate.external()) {
+                logger.info("🧩 Using custom daily template: " + dailyTemplate.source());
+                if (dailyTemplate.content().isBlank()) {
+                    logger.warn("Custom daily template is empty: " + dailyTemplate.source());
+                }
+            }
+            warnUnknownPlaceholders(dailyTemplate);
+
+            if (templates.friday().isPresent()) {
+                LoadedTemplate fridayTemplate = templates.friday().get();
+                logger.debugf("Loaded Friday template '%s' (%d chars)",
+                        fridayTemplate.source(), fridayTemplate.content().length());
+                if (fridayTemplate.external()) {
+                    logger.info("🧩 Using custom Friday template: " + fridayTemplate.source());
+                    if (fridayTemplate.content().isBlank()) {
+                        logger.warn("Custom Friday template is empty: " + fridayTemplate.source());
+                    }
+                }
+                warnUnknownPlaceholders(fridayTemplate);
             } else {
-                logger.debug("Skipping template load in dry-run mode");
+                logger.debug("Friday template disabled via --no-friday-template");
             }
 
             List<Path> createdFiles = new ArrayList<>();
@@ -203,7 +257,7 @@ public class WorkLogConfig implements Callable<Integer> {
 
             for (LocalDate date = startDate; !date.isAfter(endDate.get()); date = date.plusDays(1)) {
 
-                if (isWeekend(date)) {
+                if (isWeekend(date, schedule)) {
                     skippedWeekends++;
                     logger.debugf("Evaluating date %s (%s): skipped (weekend)", date, date.getDayOfWeek());
                     logger.info("Skipping Weekend for " + formatDateForFileName(date));
@@ -222,27 +276,31 @@ public class WorkLogConfig implements Callable<Integer> {
                 var standardizedDateName = formatDateForFileName(date);
                 String fileName = standardizedDateName + ".md";
                 Path filePath = outputDir.resolve(fileName);
-                boolean isFriday = date.getDayOfWeek() == DayOfWeek.FRIDAY;
+                boolean isReflectionDay = schedule.isReflectionDay(date);
+                boolean appendReflection = isReflectionDay && templates.friday().isPresent();
                 boolean alreadyExists = Files.exists(filePath);
 
                 logger.debugf("Evaluating date %s (%s): eligible worklog day (friday=%s, exists=%s)",
-                        date, date.getDayOfWeek(), isFriday, alreadyExists);
+                        date, date.getDayOfWeek(), isReflectionDay, alreadyExists);
 
                 if (dryrun) {
                     if (alreadyExists) {
                         logger.warn("Target file already exists (would overwrite): " + filePath);
                     }
                     logger.infof("📝 [DRY RUN] Would create file %s at path %s", fileName, filePath);
-                    if (isFriday) {
+                    if (appendReflection) {
                         logger.infof("🛠️ [DRY RUN] Would add Friday Reflection block to file %s", fileName);
+                    } else if (isReflectionDay) {
+                        logger.debugf("Skipping Friday reflection block for %s (--no-friday-template)", fileName);
                     }
                     createdFiles.add(filePath);
                     continue;
                 } // end of dryrun check
 
-                String fullMarkdownContent = template.replace("{{title_date}}", standardizedDateName);
-                if (isFriday) {
-                    fullMarkdownContent += textFridayTemplate;
+                String fullMarkdownContent = WorkLogTemplates.render(dailyTemplate.content(), date);
+                if (appendReflection) {
+                    String renderedFriday = WorkLogTemplates.render(templates.friday().get().content(), date);
+                    fullMarkdownContent = WorkLogTemplates.combineDailyAndFriday(fullMarkdownContent, renderedFriday);
                 }
 
                 if (alreadyExists) {
@@ -253,7 +311,7 @@ public class WorkLogConfig implements Callable<Integer> {
                 logger.debugf("Writing %d bytes (UTF-8) to %s", byteLength, filePath);
                 Files.writeString(filePath, fullMarkdownContent, StandardCharsets.UTF_8);
 
-                if (isFriday) {
+                if (appendReflection) {
                     logger.infof("🔀 Friday Reflection block added to file %s", fileName);
                 }
 
@@ -276,6 +334,16 @@ public class WorkLogConfig implements Callable<Integer> {
             logger.error("Error creating markdown files: " + e.getMessage(), e);
         } // end of catch block
     } // end of createMarkdownFiles()
+
+    private void warnUnknownPlaceholders(LoadedTemplate template) {
+        List<String> unknown = WorkLogTemplates.findUnknownPlaceholders(template.content());
+        if (!unknown.isEmpty()) {
+            logger.warnf("Template '%s' contains unrecognized placeholder(s): %s (supported: %s)",
+                    template.source(),
+                    String.join(", ", unknown),
+                    WorkLogTemplates.supportedPlaceholdersDisplay());
+        }
+    }
 
     public static void addContentToMarkdownFile(String overrideMarkdownFilePath, String xtraMarkdownContent) {
         addContentToMarkdownFile(overrideMarkdownFilePath, xtraMarkdownContent, new WorkLogLogger());
@@ -363,11 +431,11 @@ public class WorkLogConfig implements Callable<Integer> {
     }
 
     static boolean isWeekend(LocalDate date) {
-        return switch (date.getDayOfWeek()) {
-            case SATURDAY, SUNDAY -> true;
-            // Returns FALSE for Mon-Fri
-            default -> false;
-        };
+        return WorkSchedule.defaultSchedule().isOffDay(date);
+    }
+
+    static boolean isWeekend(LocalDate date, WorkSchedule schedule) {
+        return schedule.isOffDay(date);
     }
 
     @Override
@@ -379,9 +447,21 @@ public class WorkLogConfig implements Callable<Integer> {
 
         boolean hasAppendArgs = appendFile.isPresent() || appendContent.isPresent();
         boolean hasDateArgs = today || thisWeek || startDate.isPresent() || endDate.isPresent();
+        boolean hasTemplateArgs = templateFile.isPresent() || fridayTemplateFile.isPresent() || noFridayTemplate;
+        boolean hasScheduleArgs = workDaysOption.isPresent() || weekendDaysOption.isPresent();
 
         if (hasAppendArgs && hasDateArgs) {
             return usageError("Cannot combine --append/--content with date generation options.");
+        }
+
+        if (hasAppendArgs && hasTemplateArgs) {
+            return usageError(
+                    "Cannot combine --append/--content with template options (--template, --friday-template, --no-friday-template).");
+        }
+
+        if (hasAppendArgs && hasScheduleArgs) {
+            return usageError(
+                    "Cannot combine --append/--content with work schedule options (--work-days, --weekend-days).");
         }
 
         if (hasAppendArgs) {
@@ -402,11 +482,22 @@ public class WorkLogConfig implements Callable<Integer> {
             return CommandLine.ExitCode.OK;
         }
 
+        if (fridayTemplateFile.isPresent() && noFridayTemplate) {
+            return usageError("Cannot combine --friday-template and --no-friday-template.");
+        }
+
         int selectedModes = (today ? 1 : 0)
                 + (thisWeek ? 1 : 0)
                 + ((startDate.isPresent() || endDate.isPresent()) ? 1 : 0);
         if (selectedModes > 1) {
             return usageError("Cannot combine --today, --this-week, and --start/--end.");
+        }
+
+        WorkSchedule schedule;
+        try {
+            schedule = resolveWorkSchedule();
+        } catch (IllegalArgumentException e) {
+            return usageError(e.getMessage());
         }
 
         if (today) {
@@ -415,8 +506,8 @@ public class WorkLogConfig implements Callable<Integer> {
             endDate = Optional.of(currentDate);
         } else if (thisWeek) {
             LocalDate now = today();
-            startDate = Optional.of(now.with(DayOfWeek.MONDAY));
-            endDate = Optional.of(now.with(DayOfWeek.FRIDAY));
+            startDate = Optional.of(schedule.resolveWeekStart(now));
+            endDate = Optional.of(schedule.resolveWeekEnd(now));
         } else if (startDate.isPresent() && endDate.isEmpty()) {
             endDate = startDate;
         } else if (startDate.isEmpty() && endDate.isPresent()) {
@@ -442,11 +533,21 @@ public class WorkLogConfig implements Callable<Integer> {
             return usageError(e.getMessage());
         }
 
-        String mode = today ? "today" : (thisWeek ? "this-week" : "date-range");
-        logger.debugf("Execution config: mode=%s, start=%s, end=%s, out=%s, region=%s, dryRun=%s, logLevel=%s",
-                mode, startDate.get(), endDate.get(), baseOutputDir, region.getCode(), dryrun, logger.getLevel());
+        TemplateSet templates;
+        try {
+            templates = resolveTemplates();
+        } catch (IllegalArgumentException e) {
+            return usageError(e.getMessage());
+        }
 
-        createMarkdownFiles(startDate.get());
+        String mode = today ? "today" : (thisWeek ? "this-week" : "date-range");
+        String fridaySource = templates.friday().map(LoadedTemplate::source).orElse("disabled");
+        logger.debugf(
+                "Execution config: mode=%s, start=%s, end=%s, out=%s, region=%s, workDays=%s, template=%s, fridayTemplate=%s, dryRun=%s, logLevel=%s",
+                mode, startDate.get(), endDate.get(), baseOutputDir, region.getCode(),
+                schedule.formatWorkDays(), templates.daily().source(), fridaySource, dryrun, logger.getLevel());
+
+        createMarkdownFiles(startDate.get(), region, templates, schedule);
         return CommandLine.ExitCode.OK;
     }
 

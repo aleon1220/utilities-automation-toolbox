@@ -829,6 +829,280 @@ class WorkLogConfigTest {
         assertThat(output).contains("Supported regions:");
     }
 
+    @Test
+    void testCustomDailyTemplateViaShortAndLongOptionsRendersPlaceholders(@TempDir Path tempDir) throws IOException {
+        Path customDaily = tempDir.resolve("my-day.md");
+        Files.writeString(customDaily,
+                "# {{title_date}}\nDate={{date}} Day={{day_of_week}} ({{year}}-{{month}}-{{day}}) {{month_name}} W{{week_number}}\n");
+
+        Path outDir = tempDir.resolve("out");
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-05", "--end", "2026-03-06",
+                            "--out", outDir.toString(), "-T", customDaily.toString());
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(output).contains("🧩 Using custom daily template: " + customDaily);
+
+        String thursday = Files.readString(outDir.resolve("2026-03-05-Thursday.md"));
+        assertThat(thursday).contains("# 2026-03-05-Thursday");
+        assertThat(thursday).contains("Date=2026-03-05 Day=Thursday (2026-03-05) March W10");
+        assertThat(thursday).doesNotContain("End of week Reflection");
+
+        String friday = Files.readString(outDir.resolve("2026-03-06-Friday.md"));
+        assertThat(friday).contains("# 2026-03-06-Friday");
+        assertThat(friday).contains("Date=2026-03-06 Day=Friday (2026-03-06) March W10");
+        assertThat(friday).contains("End of week Reflection");
+    }
+
+    @Test
+    void testCustomFridayTemplateAppliesOnlyOnFridays(@TempDir Path tempDir) throws IOException {
+        Path customDaily = tempDir.resolve("day.md");
+        Path customFriday = tempDir.resolve("friday.md");
+        Files.writeString(customDaily, "# {{title_date}}");
+        Files.writeString(customFriday, "## Custom Friday Wrap (Week {{week_number}} - {{date}})");
+
+        Path outDir = tempDir.resolve("out");
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-05", "--end", "2026-03-06",
+                            "--out", outDir.toString(),
+                            "--template", customDaily.toString(),
+                            "--friday-template", customFriday.toString());
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(output).contains("🧩 Using custom Friday template: " + customFriday);
+
+        String thursday = Files.readString(outDir.resolve("2026-03-05-Thursday.md"));
+        assertThat(thursday).isEqualTo("# 2026-03-05-Thursday");
+
+        String friday = Files.readString(outDir.resolve("2026-03-06-Friday.md"));
+        assertThat(friday).isEqualTo("# 2026-03-06-Friday\n\n## Custom Friday Wrap (Week 10 - 2026-03-06)");
+    }
+
+    @Test
+    void testNoFridayTemplateSkipsReflectionBlockInRealAndDryRun(@TempDir Path tempDir) throws IOException {
+        Path outDir = tempDir.resolve("out");
+
+        String dryRunOut = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-06", "--out", outDir.toString(),
+                            "--no-friday-template", "--dry-run", "--verbose");
+            assertThat(code).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(dryRunOut).contains("fridayTemplate=disabled");
+        assertThat(dryRunOut).contains("[DEBUG] Friday template disabled via --no-friday-template");
+        assertThat(dryRunOut).doesNotContain("Would add Friday Reflection block");
+
+        int realCode = new CommandLine(new WorkLogConfig())
+                .execute("--start", "2026-03-06", "--out", outDir.toString(), "--no-friday-template");
+        assertThat(realCode).isEqualTo(CommandLine.ExitCode.OK);
+
+        String friday = Files.readString(outDir.resolve("2026-03-06-Friday.md"));
+        assertThat(friday).contains("# 2026-03-06-Friday");
+        assertThat(friday).doesNotContain("End of week Reflection");
+    }
+
+    @Test
+    void testInvalidOrMissingTemplatePathsFailUpFrontIncludingDryRun(@TempDir Path tempDir) {
+        Path missingTemplate = tempDir.resolve("missing.md");
+
+        String missingDryRunOut = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-06", "--out", tempDir.toString(),
+                            "--template", missingTemplate.toString(), "--dry-run");
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(missingDryRunOut).contains("[ERROR] --template file does not exist: " + missingTemplate);
+
+        String dirTemplateOut = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-06", "--out", tempDir.toString(),
+                            "--friday-template", tempDir.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(dirTemplateOut).contains("[ERROR] --friday-template path is not a regular file");
+
+        String blankTemplateOut = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-06", "--out", tempDir.toString(),
+                            "--template", "   ");
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(blankTemplateOut).contains("[ERROR] --template path cannot be empty");
+    }
+
+    @Test
+    void testConflictingTemplateOptionsReturnUsageExitCode(@TempDir Path tempDir) throws IOException {
+        Path template = tempDir.resolve("t.md");
+        Files.writeString(template, "# {{title_date}}");
+
+        String fridayConflictOut = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-06", "--out", tempDir.toString(),
+                            "--friday-template", template.toString(), "--no-friday-template");
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(fridayConflictOut).contains("Cannot combine --friday-template and --no-friday-template");
+
+        Path appendTarget = tempDir.resolve("notes.md");
+        String appendConflictOut = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("-a", appendTarget.toString(), "-c", "note",
+                            "-T", template.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(appendConflictOut).contains("Cannot combine --append/--content with template options");
+    }
+
+    @Test
+    void testEmptyTemplateAndUnknownPlaceholdersEmitWarnings(@TempDir Path tempDir) throws IOException {
+        Path unknownTemplate = tempDir.resolve("unknown-vars.md");
+        Files.writeString(unknownTemplate, "# {{title_date}}\nOwner={{team_name}}");
+
+        Path emptyFriday = tempDir.resolve("empty-friday.md");
+        Files.writeString(emptyFriday, "   \n");
+
+        Path outDir = tempDir.resolve("out");
+        String output = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-06", "--out", outDir.toString(),
+                            "-T", unknownTemplate.toString(),
+                            "--friday-template", emptyFriday.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(output).contains("[WARN] Template '" + unknownTemplate
+                + "' contains unrecognized placeholder(s): {{team_name}}");
+        assertThat(output).contains("[WARN] Custom Friday template is empty: " + emptyFriday);
+
+        String generated = Files.readString(outDir.resolve("2026-03-06-Friday.md"));
+        assertThat(generated).contains("# 2026-03-06-Friday");
+        assertThat(generated).contains("Owner={{team_name}}");
+
+        // Empty daily template warning
+        Path emptyDaily = tempDir.resolve("empty-daily.md");
+        Files.writeString(emptyDaily, "");
+        String emptyDailyOut = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-05", "--out", outDir.toString(),
+                            "-T", emptyDaily.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.OK);
+        });
+        assertThat(emptyDailyOut).contains("[WARN] Custom daily template is empty: " + emptyDaily);
+    }
+
+    @Test
+    void testFourDayWorkWeekMondayToThursdayViaThisWeek(@TempDir Path tempDir) throws IOException {
+        LocalDate wednesday = LocalDate.of(2026, 3, 4);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(wednesday);
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config)
+                    .execute("--this-week", "--work-days", "MON-THU", "--out", tempDir.toString(), "-v");
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(output).contains("workDays=MON,TUE,WED,THU");
+        assertThat(output).contains("Using custom work schedule: workDays=MON,TUE,WED,THU (offDays=FRI,SAT,SUN, reflectionDay=THURSDAY)");
+        assertThat(output).contains("Friday Reflection block added to file 2026-03-05-Thursday.md");
+        assertThat(output).contains("Summary: 4 file(s) generated in " + tempDir
+                + " (skipped: 0 weekend(s), 0 holiday(s))");
+
+        assertThat(Files.exists(tempDir.resolve("2026-03-02-Monday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-03-Tuesday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-04-Wednesday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-05-Thursday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-06-Friday.md"))).isFalse();
+
+        String thursdayContent = Files.readString(tempDir.resolve("2026-03-05-Thursday.md"));
+        assertThat(thursdayContent).contains("End of week Reflection");
+        String wednesdayContent = Files.readString(tempDir.resolve("2026-03-04-Wednesday.md"));
+        assertThat(wednesdayContent).doesNotContain("End of week Reflection");
+    }
+
+    @Test
+    void testCustomWeekendDaysSkipsMidWeekOffDayAndKeepsFridayReflection(@TempDir Path tempDir) throws IOException {
+        LocalDate tuesday = LocalDate.of(2026, 3, 3);
+        WorkLogConfig config = new WorkLogConfig();
+        config.clock = fixedClock(tuesday);
+
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(config)
+                    .execute("--this-week", "--weekend-days", "WED,SAT,SUN", "--out", tempDir.toString());
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(output).contains("Using custom work schedule: workDays=MON,TUE,THU,FRI (offDays=WED,SAT,SUN, reflectionDay=FRIDAY)");
+        assertThat(output).contains("Skipping Weekend for 2026-03-04-Wednesday");
+        assertThat(output).contains("Summary: 4 file(s) generated in " + tempDir
+                + " (skipped: 1 weekend(s), 0 holiday(s))");
+
+        assertThat(Files.exists(tempDir.resolve("2026-03-02-Monday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-03-Tuesday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-04-Wednesday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2026-03-05-Thursday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-06-Friday.md"))).isTrue();
+
+        assertThat(Files.readString(tempDir.resolve("2026-03-06-Friday.md"))).contains("End of week Reflection");
+    }
+
+    @Test
+    void testDateRangeWithShiftedWorkDaysTuesdayToFriday(@TempDir Path tempDir) {
+        // Mon 2026-03-02 .. Sun 2026-03-08 with TUE-FRI skips Mon, Sat, Sun -> 3 weekend(s), 4 file(s)
+        String output = captureStdout(() -> {
+            int exitCode = new CommandLine(new WorkLogConfig())
+                    .execute("--start", "2026-03-02", "--end", "2026-03-08",
+                            "-w", "TUE-FRI", "--out", tempDir.toString());
+            assertThat(exitCode).isEqualTo(CommandLine.ExitCode.OK);
+        });
+
+        assertThat(output).contains("Skipping Weekend for 2026-03-02-Monday");
+        assertThat(output).contains("Skipping Weekend for 2026-03-07-Saturday");
+        assertThat(output).contains("Skipping Weekend for 2026-03-08-Sunday");
+        assertThat(output).contains("Summary: 4 file(s) generated in " + tempDir
+                + " (skipped: 3 weekend(s), 0 holiday(s))");
+        assertThat(Files.exists(tempDir.resolve("2026-03-02-Monday.md"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("2026-03-03-Tuesday.md"))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("2026-03-06-Friday.md"))).isTrue();
+    }
+
+    @Test
+    void testInvalidAndConflictingWorkScheduleOptionsReturnUsageExitCode(@TempDir Path tempDir) {
+        String conflictWorkAndWeekend = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--this-week", "--work-days", "MON-THU", "--weekend-days", "SAT-SUN",
+                            "--out", tempDir.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(conflictWorkAndWeekend).contains("Cannot combine --work-days (-w) and --weekend-days");
+
+        String conflictAppend = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("-a", tempDir.resolve("note.md").toString(), "-c", "note",
+                            "-w", "MON-THU");
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(conflictAppend).contains("Cannot combine --append/--content with work schedule options");
+
+        String allOff = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--this-week", "--weekend-days", "MON-SUN", "--out", tempDir.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(allOff).contains("at least one working day");
+
+        String invalidDay = captureStdout(() -> {
+            int code = new CommandLine(new WorkLogConfig())
+                    .execute("--today", "--work-days", "FUNDAY", "--out", tempDir.toString());
+            assertThat(code).isEqualTo(CommandLine.ExitCode.USAGE);
+        });
+        assertThat(invalidDay).contains("Unknown day 'FUNDAY'");
+    }
+
     private static Clock fixedClock(LocalDate date) {
         ZoneId zone = ZoneId.systemDefault();
         return Clock.fixed(date.atStartOfDay(zone).toInstant(), zone);

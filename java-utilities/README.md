@@ -16,13 +16,18 @@ The primary utility is **`worklog-cli`**, a Picocli-based markdown generator tha
 | Option | Argument | Description |
 | --- | --- | --- |
 | `--today` | — | Generate a worklog for today |
-| `-t`, `--this-week` | — | Generate worklogs for the current work week (Mon–Fri) |
+| `-t`, `--this-week` | — | Generate worklogs for the current work week (default: Mon–Fri) |
 | `-s`, `--start` | `YYYY-MM-DD` | Start date (inclusive); generates a single day when `--end` is omitted |
 | `-e`, `--end` | `YYYY-MM-DD` | End date (inclusive; requires `--start`, max 30-day span) |
 | `-a`, `--append` | `FILE` | Target markdown file path to append content to |
 | `-c`, `--content` | `TEXT` | Markdown content to append (requires `--append`) |
 | `-o`, `--out` | `DIR` | Target output directory (default: `/mnt/c/workspace/TESTS`) |
 | `-r`, `--region` | `REGION` | Holiday region: `NZ`, `NZ-AKL`, `NZ-WLG`, `NZ-CHC`, `NZ-OTA`, `NZ-STL`, `NZ-TKI`, `NZ-HKB`, `NZ-MBH`, `NZ-NSN`, `NZ-WTC`, `NZ-STC`, `AU`, `US`, `UK`, `NONE` (default: `NZ`) |
+| `-w`, `--work-days` | `DAYS` | Active working days as range or list (e.g., `MON-THU`, `MON,TUE,THU,FRI`; default: `MON-FRI`) |
+| `--weekend-days` | `DAYS` | Non-working/weekend days as range or list (e.g., `FRI-SUN`, `WED,SAT,SUN`, `NONE`) |
+| `-T`, `--template` | `FILE` | External daily markdown template file (overrides built-in template) |
+| `--friday-template` | `FILE` | External Friday reflection template file (overrides built-in Friday block) |
+| `--no-friday-template` | — | Disable appending the Friday reflection block on Fridays |
 | `-d`, `--dry-run`, `--dryrun` | — | Preview actions without creating or modifying files |
 | `-v`, `--verbose` | — | Enable verbose logging (detailed `DEBUG` diagnostic output) |
 | `-q`, `--quiet` | — | Suppress informational and warning output; only show errors |
@@ -33,38 +38,45 @@ The primary utility is **`worklog-cli`**, a Picocli-based markdown generator tha
 
 ```bash
 # Generate today's worklog
-java -jar worklog-cli-0.4.2-all.jar --today
+java -jar worklog-cli-0.4.3-all.jar --today
 
 # Generate today's worklog directly into a target directory
-java -jar worklog-cli-0.4.2-all.jar --today --out "./2026/12-December"
+java -jar worklog-cli-0.4.3-all.jar --today --out "./2026/12-December"
 
 # Preview today's worklog without writing files (with verbose diagnostics)
-java -jar worklog-cli-0.4.2-all.jar --today --dry-run --verbose
+java -jar worklog-cli-0.4.3-all.jar --today --dry-run --verbose
 
 # Generate today's worklog quietly (errors only)
-java -jar worklog-cli-0.4.2-all.jar --today --out "./2026/12-December" --quiet
+java -jar worklog-cli-0.4.3-all.jar --today --out "./2026/12-December" --quiet
 
 # Generate the current work week (Mon-Fri)
-java -jar worklog-cli-0.4.2-all.jar --this-week
+java -jar worklog-cli-0.4.3-all.jar --this-week
+
+# Generate a 4-day work week (Mon-Thu) or custom weekend days
+java -jar worklog-cli-0.4.3-all.jar --this-week --work-days MON-THU
+java -jar worklog-cli-0.4.3-all.jar --this-week --weekend-days WED,SAT,SUN
 
 # Generate a single specific day (--end defaults to --start)
-java -jar worklog-cli-0.4.2-all.jar -s 2026-03-10
+java -jar worklog-cli-0.4.3-all.jar -s 2026-03-10
 
 # Generate a date range using a regional or international holiday calendar
-java -jar worklog-cli-0.4.2-all.jar -s 2027-01-25 -e 2027-01-29 --region NZ-WLG -o ./worklogs
+java -jar worklog-cli-0.4.3-all.jar -s 2027-01-25 -e 2027-01-29 --region NZ-WLG -o ./worklogs
+
+# Generate a work week with custom daily and Friday markdown templates
+java -jar worklog-cli-0.4.3-all.jar --this-week -T ./my-day.md --friday-template ./my-friday.md
 
 # Append a timestamped note to an existing markdown file
-java -jar worklog-cli-0.4.2-all.jar -a ./notes.md -c "Completed ticket PROJ-123"
+java -jar worklog-cli-0.4.3-all.jar -a ./notes.md -c "Completed ticket PROJ-123"
 ```
 
 ### Behavior & Exit Codes
 
-- Inserts the formatted date header (`# yyyy-MM-dd-EEEE`) and daily markdown template (`templates/worklog-day.md`).
-- Appends the **End of week Reflection** section automatically on **Fridays**.
-- Skips **weekends** (Saturday & Sunday) and **dynamically calculated multi-year public holidays** (default `NZ`, plus NZ regional anniversary days, `AU`, `US`, `UK`, or `NONE` via `--region`) and reports skipped counts in the output summary.
+- Renders the daily markdown template (`templates/worklog-day.md`, or a custom file via `-T`/`--template`) and optional end-of-week reflection block (`templates/worklog-friday.md`, `--friday-template`, or disabled via `--no-friday-template`) on the **last working day** of the configured schedule (e.g., Thursday for `MON-THU`, Friday for `MON-FRI`) with date placeholders (`{{title_date}}`, `{{date}}`, `{{day_of_week}}`, `{{year}}`, `{{month}}`, `{{month_name}}`, `{{day}}`, `{{week_number}}`).
+- Validates external template files up front (including in `--dry-run` mode) and warns on empty files or unrecognized placeholders.
+- Skips **configured off/weekend days** (default `SAT,SUN`, customizable via `-w`/`--work-days` or `--weekend-days`) and **dynamically calculated multi-year public holidays** (default `NZ`, plus NZ regional anniversary days, `AU`, `US`, `UK`, or `NONE` via `--region`) and reports skipped counts in the output summary.
 - Emits structured log levels (`[DEBUG]`, `[INFO]`, `[WARN]`, `[ERROR]`): default is `INFO`, `--verbose` (`-v`) enables `DEBUG` diagnostics and exception stack traces, and `--quiet` (`-q`) suppresses non-error output (`ERROR` only).
-- Validates mutually exclusive modes (`--today`, `--this-week`, `--start`/`--end`, and `--append`/`--content` cannot be combined, nor can `--verbose` and `--quiet`).
-- **Exit codes**: `0` on success, `2` on invalid or conflicting CLI options/date ranges.
+- Validates mutually exclusive modes (`--today`, `--this-week`, `--start`/`--end`, and `--append`/`--content` cannot be combined, nor can `--verbose`/`--quiet`, `--work-days`/`--weekend-days`, `--friday-template`/`--no-friday-template`, or `--append` with template/schedule flags).
+- **Exit codes**: `0` on success, `2` on invalid or conflicting CLI options/date ranges/template paths/schedules.
 
 ---
 
@@ -154,6 +166,11 @@ java -jar "$UTIL_JAR_NAME" --this-week --dry-run
 
 # Run unit tests + JaCoCo coverage report & verification (>= 80% on WorkLogConfig)
 ./gradlew :java-utilities:worklog-cli:test :java-utilities:worklog-cli:jacocoTestReport :java-utilities:worklog-cli:jacocoTestCoverageVerification
+
+# Generated test & coverage reports:
+#   java-utilities/worklog-cli/build/reports/tests/test/index.html
+#   java-utilities/worklog-cli/build/reports/jacoco/test/html/index.html
+#   java-utilities/worklog-cli/build/reports/jacoco/test/jacocoTestReport.xml
 
 # Run a single test class or method
 ./gradlew :java-utilities:worklog-cli:test --tests "org.utils.WorkLogConfigTest" --info
